@@ -58,6 +58,17 @@ include <pcb/<board>.scad>   // include, not use: the variables are the point
 - The PDFs are 1:1 and each includes the board outline, for lining the layers up. Print at actual size (not "fit to page") and measure the outline before using a print.
 - Each sheet is drawn to go printed side down on its own face of the board (toner transfer, or UV film toner side to the board): bottom layers come out as seen from the top, top layers mirrored. Don't mirror them again.
 
+## Schematic
+
+The schematic is for people to read (and gets exported to the docs), so draw it to be read, not only to carry a netlist:
+
+- Connect parts with wires. Group the sheet into functional blocks (power, MCU, one per output/sensor) inside dashed rectangles with a title. Within a block every connection is a wire; net labels are only for signals that travel between blocks. Never a label stub on every pin in place of wires.
+- Rails and ground use power symbols (`power:GND`, `power:+5V`, ...), not labels. Add a `PWR_FLAG` to each rail fed through a connector or module (passive pins), or ERC reports "power pin not driven". Power symbols make global nets without the sheet prefix (`GND`, not `/GND`): write net-class patterns to match.
+- Signal flow left to right, positive rails up, GND down. Keep references and values clear of wires and other text. Stay on the 1.27 mm grid; wire ends land exactly on pin ends, with a junction where three or more meet.
+- Name the nets that matter (a label on the wire) so board nets get readable names and net-class patterns can match them.
+- Writing a `.kicad_sch` by script instead of in Eeschema: give wires an explicit width (`(stroke (width 0.1524) ...)`) and junctions a diameter (`0.9144`); `kicad-cli` plots width-0 ("default") wires and junctions invisibly. Field angles are stored in the symbol's frame, and on symbols rotated 90°/180° the field justification is mirrored.
+- Check with `kicad-cli sch erc` and `kicad-cli sch export svg` (absolute paths: with a relative path the project file isn't loaded), then look at the render before committing: no overlapping text, every pin wired, labelled or marked no-connect.
+
 ## Board design
 
 - Fab: {{ fab }}.
