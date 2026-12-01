@@ -45,12 +45,12 @@ $(PCB_OUT)/%.scad: $(PCB_DIR)/%.kicad_pcb $(SCAD_TOOLS)/kicad2scad.py | $(PCB_OU
 
 $(PCB_OUT)/%.stl: $(PCB_DIR)/%.kicad_pcb $(SCAD_TOOLS)/kicad2scad.py | $(PCB_OUT)
 	@command -v $(KICAD_CLI) >/dev/null || { echo "WARNING: $(KICAD_CLI) not found, skipping $@ (install KiCad or set KICAD_CLI; <board>_model() needs it)"; exit 0; }; \
-	echo "$(KICAD_CLI) pcb export stl ... -o $@ $<"; \
+	echo "$(KICAD_CLI) pcb export stl ... -o $@ $<"; mkdir -p build; \
 	$(KICAD_CLI) pcb export stl --force --user-origin $$($(KICAD2SCAD) --origin $<) $(PCB_STL_FLAGS) -o $@ $< >build/kicad-cli.log 2>&1 \
 	  || { cat build/kicad-cli.log; exit 1; }
 
 $(PCB_OUT):
-	mkdir -p $@ build
+	mkdir -p $@
 
 # Masks for making the board at home, plus the files for a CNC or a fab house.
 # Not committed (fab/ is ignored): they're plots of the board, made on demand.
