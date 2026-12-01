@@ -246,7 +246,7 @@ def steps_pages(blocks, paper, heading):
     size, line = 3.0, 4.6                      # mm: font size, line height
     cols = lambda indent: int((pw - 2 * MARGIN - indent) / (size * 0.55))
     pages, cur, y = [], [], MARGIN + 14
-    bottom = ph - MARGIN
+    bottom = ph - MARGIN - FOOTER
 
     def need(n):
         nonlocal cur, y
@@ -277,7 +277,8 @@ def steps_pages(blocks, paper, heading):
         title = heading + (f" ({i}/{len(pages)})" if len(pages) > 1 else "")
         out.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{pw}mm" height="{ph}mm" viewBox="0 0 {pw} {ph}">\n'
                    f'<rect width="{pw}" height="{ph}" fill="#fff"/>\n'
-                   + text(MARGIN, MARGIN + 5, title, 4.5, bold=True) + "\n" + "\n".join(c) + "\n</svg>\n")
+                   + text(MARGIN, MARGIN + 5, title, 4.5, bold=True) + "\n" + "\n".join(c)
+                   + f"\n{ruler(MARGIN, ph - MARGIN - 4)}\n</svg>\n")
     return out
 
 
