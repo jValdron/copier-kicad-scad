@@ -73,6 +73,7 @@ $(PCB_OUT):
 #                                  silkscreen + cut template on one page of
 #                                  toner transfer paper, solder masks + drill
 #                                  template + hole sizes on one transparency
+#   <board>-steps.pdf              the making-it checklist for this board
 #
 # Each PDF is 1:1 and includes the outline, for lining the layers up: print
 # at actual size. Each is drawn to be laid printed side down on its own face
@@ -98,11 +99,11 @@ fab-%: $(PCB_DIR)/%.kicad_pcb
 	echo "$$out/ (Gerbers)"; plot gerbers --check-zones -l $$(echo $$layers | tr ' ' ,),Edge.Cuts -o $$out/ $<; \
 	$(FABSHEETS) --paper $(FAB_PAPER) $< $$svgs $$out/$*.drl $$out/$* >/dev/null; \
 	if command -v $(RSVG_CONVERT) >/dev/null; then \
-	  for k in transfer transparency; do \
+	  for k in transfer transparency steps; do \
 	    pages=$$(ls $$out/$*-$$k-*.svg 2>/dev/null | sort -V); [ -n "$$pages" ] || continue; \
 	    echo "$$out/$*-$$k.pdf"; $(RSVG_CONVERT) -f pdf -o $$out/$*-$$k.pdf $$pages; rm $$pages; \
 	  done; \
-	else ls $$out/$*-transfer-*.svg $$out/$*-transparency-*.svg 2>/dev/null; \
+	else ls $$out/$*-transfer-*.svg $$out/$*-transparency-*.svg $$out/$*-steps-*.svg 2>/dev/null; \
 	  echo "WARNING: $(RSVG_CONVERT) not found: print sheets left as SVG (install librsvg for PDFs; print SVGs at 100 %)"; fi
 
 # Same idea as `verify` for STLs: regenerate and compare with what's on disk

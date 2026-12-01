@@ -12,6 +12,9 @@ Writes, one SVG per page:
                                      silkscreen, a cut template, a ruler
     OUT_PREFIX-transparency-<n>.svg  laser transparency: solder masks and a
                                      drill template with the hole sizes
+    OUT_PREFIX-steps-<n>.svg         plain paper: the making-it checklist for
+                                     this board (faces, sizes, drills), with
+                                     blanks to log the settings that worked
 
 Every layer that's needed comes once; a spare copy of each is added while it
 still fits on the last page. Each piece goes printed side down on its own
@@ -21,6 +24,7 @@ Managed by the copier-kicad-scad template: `copier update` overwrites this file.
 """
 import argparse
 import re
+import textwrap
 import sys
 from pathlib import Path
 
@@ -180,6 +184,103 @@ def page_svg(paper, heading, notes, content):
             + f"\n{ruler(MARGIN, ph - MARGIN - 4)}\n</svg>\n")
 
 
+# --- the checklist ----------------------------------------------------------
+
+def faces(sides):
+    names = [FACE[x] for x in "FB" if x in sides]
+    return " and ".join(names) + (" faces" if len(names) > 1 else " face")
+
+
+def steps(board, layers, sizes):
+    """The checklist as blocks: ("h", title), ("p", text), ("c", item)."""
+    w, h = board["size"]
+    cu = {l[0] for l in layers if l.endswith("_Cu")}
+    mask = {l[0] for l in layers if l.endswith("_Mask")}
+    silk = {l[0] for l in layers if l.endswith("_Silkscreen")}
+    one = len(cu) == 1
+    b = [("p", f"{w:g} x {h:g} mm. Copper on the {faces(cu)}"
+               + (f", mask on the {faces(mask)}" if mask else "")
+               + (f", silkscreen on the {faces(silk)}" if silk else "")
+               + ". Every piece goes printed side DOWN on its own face, lined up with the edges.")]
+
+    b += [("h", "Print and cut")]
+    b += [("c", "Transfer sheet on transfer paper" + ("; transparency twice (stack the two masks)" if mask else "")
+               + ". Darkest toner, scaling off")]
+    b += [("c", f"Ruler 100 mm: ____  Cut template {w:g} x {h:g}: ____ x ____  (short: lp -o print-scaling=none, "
+                "or scale 100 / measured %)")]
+    b += [("c", f"Cut the board to {w:g} x {h:g} mm, file the edges square. Sand the copper bright, "
+                "wipe with acetone; edges only from now on")]
+
+    b += [("h", "Copper")]
+    b += [("c", f"Copper on the {faces(cu)}: heat press ~180 °C, 60-90 s, firm. Used: ____ °C ____ s")]
+    b += [("c", "Cool, peel (or soak and rub off). Fix pinholes and breaks with a marker"
+               + ("; leave the other face bare (it etches off)" if one else ""))]
+    b += [("c", "Etch: 2 parts 3 % peroxide : 1 part muriatic acid, acid into peroxide; gloves, glasses, air. "
+                "Rock until clear. Time: ____ min")]
+    b += [("c", "Rinse, strip the toner with acetone, check traces for breaks and shorts. "
+                "Etchant: keep it (loose cap), never down the drain")]
+
+    if mask:
+        b += [("h", "Solder mask")]
+        b += [("c", f"Thin ink layer on the {faces(mask)}, stacked masks on top, press flat. UV: ____ min")]
+        b += [("c", "Wash the uncured ink off the pads; post-cure: ____ min")]
+
+    if sizes:
+        b += [("h", "Drill")]
+        b += [("c", "From the copper side over scrap wood, smallest first: "
+                    + ", ".join(f"{d:.2f} x {n}" for d, n in sorted(sizes.items())) + " mm. Deburr")]
+
+    if silk:
+        b += [("h", "Silkscreen")]
+        b += [("c", f"On the {faces(silk)}, lined up with the edges and holes; press as above. Optional clear coat")]
+
+    b += [("h", "Assemble")]
+    b += [("c", "No short between the rails and GND (multimeter), before and after soldering")]
+    b += [("c", "Lowest parts first; check diode, capacitor and connector orientation. First power-up current-limited")]
+    b += [("h", "Notes")] + [("p", "_" * 95)] * 3
+    return b
+
+
+def steps_pages(blocks, paper, heading):
+    pw, ph = paper
+    size, line = 3.0, 4.6                      # mm: font size, line height
+    cols = lambda indent: int((pw - 2 * MARGIN - indent) / (size * 0.55))
+    pages, cur, y = [], [], MARGIN + 14
+    bottom = ph - MARGIN
+
+    def need(n):
+        nonlocal cur, y
+        if y + n > bottom:
+            pages.append(cur)
+            cur, y = [], MARGIN + 14
+
+    for kind, body in blocks:
+        if kind == "h":
+            need(8 + 2 * line)                  # don't strand a heading
+            y += 4
+            cur.append(text(MARGIN, y + 4, body, 3.8, bold=True))
+            y += 7
+            continue
+        indent = {"p": 0, "c": 6, "c2": 12}[kind]
+        rows = textwrap.wrap(body, cols(indent)) or [""]
+        need(len(rows) * line)
+        if kind != "p":
+            cur.append(f'<rect x="{MARGIN + indent - 5:.2f}" y="{y + 0.9:.2f}" width="3" height="3" '
+                       f'fill="none" stroke="#000" stroke-width="0.25"/>')
+        for r in rows:
+            cur.append(text(MARGIN + indent, y + 3.6, r, size))
+            y += line
+        y += 0.8
+    pages.append(cur)
+    out = []
+    for i, c in enumerate(pages, 1):
+        title = heading + (f" ({i}/{len(pages)})" if len(pages) > 1 else "")
+        out.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{pw}mm" height="{ph}mm" viewBox="0 0 {pw} {ph}">\n'
+                   f'<rect width="{pw}" height="{ph}" fill="#fff"/>\n'
+                   + text(MARGIN, MARGIN + 5, title, 4.5, bold=True) + "\n" + "\n".join(c) + "\n</svg>\n")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("board")
@@ -234,7 +335,7 @@ def main():
             [s for _, s in masks]))
 
     out = Path(a.out_prefix)
-    for kind in ("transfer", "transparency"):
+    for kind in ("transfer", "transparency", "steps"):
         for old in out.parent.glob(f"{out.name}-{kind}-*.svg"):
             old.unlink()
     for kind, heading, notes, required, spares in sheets:
@@ -247,6 +348,14 @@ def main():
             f = out.parent / f"{out.name}-{kind}-{i}.svg"
             f.write_text(page_svg(paper, title, notes, content))
             print(f)
+    sizes = {}
+    for *_, d in holes:
+        sizes[d] = sizes.get(d, 0) + 1
+    blocks = steps(board, list(svgs), sizes)
+    for i, page in enumerate(steps_pages(blocks, paper, f"{name}: MAKING THE BOARD"), 1):
+        f = out.parent / f"{out.name}-steps-{i}.svg"
+        f.write_text(page)
+        print(f)
 
 
 if __name__ == "__main__":
