@@ -1,0 +1,31 @@
+name: Test template
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # copier reads tags / history from the template repo
+          submodules: true   # copier-scad
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install copier
+        run: pip install copier
+
+      - name: Install OpenSCAD (latest snapshot)
+        run: copier-scad/template/tools/install-openscad.sh
+
+      - name: Install KiCad (kicad-cli)
+        run: template/tools/install-kicad.sh
+
+      - name: Render template and exercise the generated build (copier-scad's suite, then the KiCad bridge)
+        run: tests/run.sh   # make picks up $OPENSCAD from the environment

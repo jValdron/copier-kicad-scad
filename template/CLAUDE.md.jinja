@@ -1,0 +1,24 @@
+# CLAUDE.md
+
+{{ project_title }}: {{ description }}
+
+{% if layout == 'monorepo' %}@OPENSCAD.md
+@KICAD.md
+
+## Repo notes
+
+<!-- How the projects are organized, shared libraries, anything that applies
+     across projects. Per-project notes can go in <project>/CLAUDE.md. -->{% else %}@scad/CLAUDE.md
+@pcb/CLAUDE.md
+
+## Project notes
+
+<!-- Project-specific design notes: what the board does, the main parts and
+     why, how the printed parts fit around it, decisions and measured values
+     worth remembering. -->{% endif %}
+
+## Git
+
+- Commit messages are short and imperative ("Add X", "Update X").
+- Commit STLs together with the source they came from, and the regenerated `scad/pcb/` files together with the board change.
+- The build tooling comes from the copier-kicad-scad template (`.copier-answers.yml`), which extends copier-scad. Fix tooling there, then run `copier update` here.

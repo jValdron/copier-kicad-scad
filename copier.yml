@@ -1,0 +1,121 @@
+# Copier template for OpenSCAD + KiCad projects: a PCB in pcb/ and the parts
+# around it in scad/ -> models/ STLs. Extends copier-scad (vendored as the
+# copier-scad/ submodule): its Makefile, tools, CI conventions and scad
+# conventions are reused as-is, and tools/scad.d/kicad.mk adds the KiCad ->
+# OpenSCAD bridge (pcb/<board>.kicad_pcb -> scad/pcb/<board>.scad).
+#
+#   copier copy gh:jValdron/copier-kicad-scad my-project     (or a local path)
+#   copier update                                            (from inside a project)
+
+_min_copier_version: "9.0"
+_subdirectory: template
+_answers_file: .copier-answers.yml
+
+# Template files are mostly symlinks into copier-scad/ (followed on copy), and
+# Jinja partials live in partials/ (some are symlinks too). Neither copier-scad/
+# nor partials/ is inside _subdirectory, so they are never copied into projects.
+
+# Files the project owns after the first copy (see copier-scad/copier.yml).
+_skip_if_exists:
+  - /parts.mk
+  - /README.md
+  - /CLAUDE.md
+  - /LICENSE
+  - /scad/params.scad
+  - /scad/common.scad
+  - /scad/example.scad
+  - /scad/assembly.scad
+  - /scad/enclosure.scad
+  - /pcb/*.kicad_pro
+  - /pcb/*.kicad_sch
+  - /pcb/*.kicad_pcb
+  - /pcb/*.kicad_dru
+
+# --- copier-scad's questions (same names, so its files render unchanged)
+
+layout:
+  type: str
+  help: One project per repo, or a monorepo of many projects?
+  default: single
+  choices:
+    "Single project (pcb/, scad/ and models/ at the root)": single
+    "Monorepo (any <project>/scad/ dir is a project, with an optional <project>/pcb/)": monorepo
+
+project_name:
+  type: str
+  help: Project / repo name
+  default: "{{ _folder_name }}"
+  validator: "{% if not (project_name | regex_search('^[a-z0-9][a-z0-9._-]*$')) %}lowercase letters, digits, . _ - only{% endif %}"
+
+project_title:
+  type: str
+  help: Human-readable title (README heading)
+  default: "{{ project_name | replace('-', ' ') | replace('_', ' ') | title }}"
+
+description:
+  type: str
+  help: One-line description
+  default: "A circuit board (KiCad) and its 3D-printed enclosure (OpenSCAD)."
+
+author_name:
+  type: str
+  help: Author (LICENSE / README)
+  default: Jason Valdron
+
+github_owner:
+  type: str
+  help: GitHub user or org that will host the repo
+  default: jValdron
+
+license:
+  type: str
+  help: License for the designs
+  default: CC-BY-NC-SA-4.0
+  choices:
+    "CC BY-NC-SA 4.0 (non-commercial, share-alike)": CC-BY-NC-SA-4.0
+    "MIT": MIT
+    "None (all rights reserved)": none
+
+printer:
+  type: str
+  help: Printer the parts are tuned for (goes into CLAUDE.md design context)
+  default: "Creality Ender-3 S1 Pro (Klipper), 0.4 mm nozzle"
+
+slicer:
+  type: str
+  help: Slicer
+  default: OrcaSlicer
+
+material:
+  type: str
+  help: Usual material and layer height
+  default: "PETG at 0.2 mm layer height"
+
+include_example:
+  type: bool
+  help: Add a starter board (pcb/) plus starter params / common / example / enclosure / assembly .scad?
+  default: true
+  when: "{{ layout == 'single' }}"
+
+# --- KiCad
+
+board_name:
+  type: str
+  help: Starter board name (pcb/<name>.kicad_pro; also the prefix of its OpenSCAD variables)
+  default: "{{ project_name | regex_replace('[^a-z0-9_-]', '-') | regex_replace('^[^a-z]+', '') or 'board' }}"
+  validator: "{% if not (board_name | regex_search('^[a-z][a-z0-9_-]*$')) %}start with a letter; lowercase letters, digits, _ - only{% endif %}"
+  when: "{{ layout == 'single' and include_example }}"
+
+copper_layers:
+  type: int
+  help: Copper layers on the starter board
+  default: 1
+  choices:
+    "1 (single-sided: home etching / milling; copper on B.Cu, enforced by a DRC rule)": 1
+    "2": 2
+  when: "{{ layout == 'single' and include_example }}"
+
+fab:
+  type: str
+  help: How the boards get made (goes into the KiCad conventions)
+  default: "Home-made (etched / milled), single-sided first; may be sent to a fab later"

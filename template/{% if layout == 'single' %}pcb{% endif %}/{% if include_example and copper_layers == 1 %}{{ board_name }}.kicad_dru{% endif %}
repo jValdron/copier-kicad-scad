@@ -1,0 +1,11 @@
+(version 1)
+
+# Single-sided board (copier-kicad-scad starter): copper on B.Cu only, through-
+# hole parts on the front. Delete this file if the board goes double-sided.
+
+(rule "Single-sided: no copper on F.Cu"
+    (layer "F.Cu")
+    (constraint disallow track zone))
+
+(rule "Single-sided: no vias"
+    (constraint disallow via))

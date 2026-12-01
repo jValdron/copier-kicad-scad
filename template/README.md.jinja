@@ -1,0 +1,49 @@
+# {{ project_title }}
+
+{{ description }}
+
+{% if layout == 'monorepo' -%}
+## Projects
+
+Each project directory holds its OpenSCAD sources in `scad/`, the printable STLs (plus slicer projects) in `models/`, and, if it has a circuit board, the KiCad project in `pcb/`.
+
+| Project | Notes |
+|---|---|
+
+## Building
+{%- else -%}
+## Board
+
+The KiCad project is in [`pcb/`](pcb/). `make` turns the board's outline, mounting holes and footprint positions into [`scad/pcb/`](scad/pcb/), which the printed parts are built from.
+
+## Parts
+
+Printable STLs are in [`models/`](models/), generated from the OpenSCAD sources in [`scad/`](scad/).
+
+| Part | Notes |
+|---|---|
+{%- if include_example %}
+| `enclosure` | Starter tray around the board, replace me |
+| `example` | Starter part, replace me |
+{%- endif %}
+
+## Building
+{%- endif %}
+
+Requires [OpenSCAD](https://openscad.org/) (a recent nightly, for the manifold backend), [KiCad](https://www.kicad.org/) 10 (`kicad-cli`), `make` and `python3`.
+
+```sh
+make           # regenerate scad/pcb/ from the board(s) and export changed parts
+make check     # build all parts and evaluate the assemblies; fail on any warning
+make verify    # rebuild and compare with the committed STLs and scad/pcb/ (what CI runs)
+```
+{%- if layout == 'single' %}
+
+Open `scad/assembly.scad` in OpenSCAD for a preview of everything put together, board included.
+{%- endif %}
+{%- if license != 'none' %}
+
+## License
+
+{% if license == 'CC-BY-NC-SA-4.0' %}[CC BY-NC-SA 4.0](LICENSE){% else %}[MIT](LICENSE){% endif %} © {{ author_name }}
+{%- endif %}

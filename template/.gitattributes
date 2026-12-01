@@ -1,0 +1,3 @@
+*.stl binary linguist-generated
+*.3mf binary
+**/scad/pcb/*.scad linguist-generated

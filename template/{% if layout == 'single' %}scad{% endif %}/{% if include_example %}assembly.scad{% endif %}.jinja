@@ -1,0 +1,32 @@
+{%- set b = board_name | replace('-', '_') -%}
+// Full preview — open in OpenSCAD (not exported to STL).
+include <params.scad>
+use <common.scad>
+use <example.scad>
+use <enclosure.scad>
+include <pcb/{{ board_name }}.scad>
+
+show_example = true;
+show_enclosure = true;
+show_board = true;
+board_mock = false;  // courtyard boxes instead of KiCad's 3D model
+section = false;     // cut away the +X half to see inside
+explode_mm = 0;
+
+module assembly() {
+    if (show_example)
+        color("SlateGray") translate([-box_size[0], {{ b }}_size[1] / 2, 0]) example_body();
+    if (show_enclosure)
+        color("SteelBlue") enclosure_body();
+    if (show_board)
+        translate([0, 0, enclosure_board_z() + explode_mm])
+            if (board_mock) {{ b }}_mock(); else {{ b }}_model();
+}
+
+if (section)
+    difference() {
+        assembly();
+        translate([{{ b }}_size[0] / 2, -100, -1]) cube([200, 300, 200]);
+    }
+else
+    assembly();

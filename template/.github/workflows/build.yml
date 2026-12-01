@@ -1,0 +1,39 @@
+# Managed by the copier-kicad-scad template: `copier update` overwrites this file.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenSCAD (latest snapshot)
+        run: bash tools/install-openscad.sh   # symlinked from copier-scad, so no exec bit
+
+      - name: Install KiCad (kicad-cli)
+        run: bash tools/install-kicad.sh
+
+      - name: OpenSCAD version
+        run: $OPENSCAD --version
+
+      - name: Fetch libraries
+        run: make deps
+
+      - name: Build parts (fail on warnings), compare with committed STLs and scad/pcb/
+        run: make verify
+
+      - name: Check assemblies
+        run: make check-assemblies
+
+      - name: Upload STLs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: models
+          path: "**/models/*.stl"
+          if-no-files-found: ignore

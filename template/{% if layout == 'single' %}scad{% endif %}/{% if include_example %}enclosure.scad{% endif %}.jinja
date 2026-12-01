@@ -1,0 +1,52 @@
+{%- set b = board_name | replace('-', '_') -%}
+// Enclosure — open-top tray for the {{ board_name }} board, with standoffs at
+// its mounting holes. Everything is measured from pcb/{{ board_name }}.kicad_pcb
+// (through the generated pcb/{{ board_name }}.scad): move a hole or reshape
+// the board in KiCad, run `make`, and this part follows. Replace with a real
+// enclosure.
+//
+// Axes: the board frame (+X right, +Y up as seen in KiCad), z = 0 at the
+// bottom of the tray. Print floor down.
+include <params.scad>
+use <common.scad>
+include <pcb/{{ board_name }}.scad>
+
+// --- enclosure
+enc_wall_t = 2;
+enc_floor_t = 2;
+board_clr = 0.5;          // gap between the board edge and the walls
+standoff_h = 5;           // floor to the board's bottom face
+standoff_d = 7;
+standoff_hole_d = 2.6;    // M3 self-tapping into plastic
+top_clearance = 10;       // above the board's top face
+
+// ======================================================================
+// Derived
+board_z = enc_floor_t + standoff_h;
+enc_h = board_z + {{ b }}_thickness + top_clearance;
+
+// For the assembly, which `use`s this file: where the board sits.
+function enclosure_board_z() = board_z;
+
+module enclosure_body() {
+    difference() {
+        linear_extrude(enc_h)
+            offset(r = board_clr + enc_wall_t) hull() polygon({{ b }}_outline);
+        translate([0, 0, enc_floor_t])
+            linear_extrude(enc_h)
+                offset(r = board_clr) polygon({{ b }}_outline);
+    }
+    for (h = {{ b }}_holes)
+        translate([h[0], h[1], enc_floor_t - eps])
+            difference() {
+                cylinder(d = standoff_d, h = standoff_h + eps);
+                cylinder(d = standoff_hole_d, h = standoff_h + 2 * eps);
+            }
+}
+
+// Print orientation (already floor down).
+module enclosure() {
+    enclosure_body();
+}
+
+enclosure();

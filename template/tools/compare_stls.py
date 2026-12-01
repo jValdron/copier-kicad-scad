@@ -1,0 +1,1 @@
+../../copier-scad/template/tools/compare_stls.py

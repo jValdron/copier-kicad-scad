@@ -1,0 +1,1 @@
+../../copier-scad/template/tools/install-openscad.sh

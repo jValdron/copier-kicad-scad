@@ -1,0 +1,13 @@
+build/
+.libs/
+
+# KiCad: local state, caches and backups
+*.kicad_prl
+*-backups/
+fp-info-cache
+\#auto_saved_files#
+_autosave-*
+*.lck
+
+# Preview-only board model, made by `make` (scad/pcb/<board>.stl)
+**/scad/pcb/*.stl

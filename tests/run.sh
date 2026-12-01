@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Render the template and exercise the generated build.
+#
+#   tests/run.sh            (needs copier, openscad, kicad-cli, make, python3, git)
+#
+# First runs copier-scad's own suite against this template (a project from
+# this template must still behave like a copier-scad project), then the KiCad
+# bridge tests. Uses the working tree of this repo (uncommitted changes
+# included), but the copier-scad submodule at its committed commit.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# copier clones a local template, and with it the copier-scad submodule, over
+# git's file transport, which git blocks for submodules by default.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+
+render() { # dest [extra copier args...]
+  local dest=$1; shift
+  copier copy --quiet --defaults --vcs-ref=HEAD "$@" "$repo" "$dest" 2>/dev/null \
+    || copier copy --quiet --defaults "$@" "$repo" "$dest"
+}
+fail() { echo "FAIL: $*"; exit 1; }
+
+echo "==== copier-scad suite"
+[ -n "${SKIP_PARENT:-}" ] || TEMPLATE=$repo "$repo/copier-scad/tests/run.sh"
+
+echo "==== kicad2scad: golden output"
+(cd "$repo/tests/fixtures" && python3 -I "$repo/template/tools/kicad2scad.py" fixture.kicad_pcb "$work/fixture.scad" --stl fixture.stl)
+diff -u "$repo/tests/fixtures/fixture.scad" "$work/fixture.scad" || fail "kicad2scad output changed (regenerate tests/fixtures/fixture.scad if intended)"
+test "$(python3 -I "$repo/template/tools/kicad2scad.py" --origin "$repo/tests/fixtures/fixture.kicad_pcb")" = 100x130mm
+# The generated module and lookup work in OpenSCAD, and an unknown ref fails
+cat >"$work/use-fixture.scad" <<'EOF'
+include <fixture.scad>
+j1 = fixture_part("J1");
+assert(j1[2] == [10, 15] && j1[3] == 90 && j1[6] == 8.5);
+assert(fixture_part("J2")[4] == "bottom");
+assert(len(fixture_holes) == 2 && len(fixture_cutouts) == 1);
+fixture_mock();
+EOF
+openscad --backend=manifold --hardwarnings -q -o "$work/fixture-mock.stl" "$work/use-fixture.scad"
+echo 'bad = fixture_part("J9");  // an assignment: a failed assert statement after geometry does not fail the export' >>"$work/use-fixture.scad"
+if openscad --backend=manifold --hardwarnings -q -o "$work/x.stl" "$work/use-fixture.scad" 2>/dev/null; then fail "unknown ref should fail"; fi
+echo "kicad2scad OK"
+
+echo "==== single layout with starter board"
+p=$work/demo-board
+render "$p"
+cd "$p"
+git init -q
+test -f pcb/demo-board.kicad_pro && test -f pcb/demo-board.kicad_dru && test -f pcb/CLAUDE.md
+grep -q '@pcb/CLAUDE.md' CLAUDE.md
+# The starter project loads in KiCad without errors (library warnings are fine)
+kicad-cli pcb drc --severity-error --exit-code-violations -o "$work/drc.rpt" pcb/demo-board.kicad_pcb >/dev/null 2>&1 \
+  || { cat "$work/drc.rpt"; fail "starter board has DRC errors"; }
+kicad-cli sch erc --severity-error --exit-code-violations -o "$work/erc.rpt" pcb/demo-board.kicad_sch >/dev/null 2>&1 \
+  || { cat "$work/erc.rpt"; fail "starter schematic has ERC errors"; }
+list_out=$(make -s list); grep -q '^boards: *demo-board$' <<<"$list_out"
+make check
+make verify
+test -s scad/pcb/demo-board.scad && test -s scad/pcb/demo-board.stl && test -s models/enclosure.stl
+grep -q '^demo_board_holes = ' scad/pcb/demo-board.scad
+git check-ignore -q scad/pcb/demo-board.stl || fail "board STL should be ignored"
+! git check-ignore -q scad/pcb/demo-board.scad || fail "board .scad should be committed"
+
+echo "== a board change rebuilds only the parts that include it"
+mtimes() { stat -c '%y' scad/pcb/demo-board.scad models/enclosure.stl models/example.stl; }
+before=($(mtimes | tr ' ' '_'))
+sed -i 's/(at 156 104)/(at 150 104)/' pcb/demo-board.kicad_pcb
+make >/dev/null
+after=($(mtimes | tr ' ' '_'))
+[ "${before[0]}" != "${after[0]}" ] && [ "${before[1]}" != "${after[1]}" ] || fail "enclosure not rebuilt"
+[ "${before[2]}" = "${after[2]}" ] || fail "example rebuilt for no reason"
+grep -q '\[50, 36, 3.2, "H2"\]' scad/pcb/demo-board.scad || fail "moved hole not in scad/pcb"
+
+echo "== stale scad/pcb fails verify"
+sed -i 's/(at 150 104)/(at 152 104)/' pcb/demo-board.kicad_pcb
+cp scad/pcb/demo-board.scad "$work/stale.scad"
+make >/dev/null
+cp "$work/stale.scad" scad/pcb/demo-board.scad
+out=$(make verify 2>&1) && fail "verify should fail on a stale scad/pcb"
+printf '%s\n' "$out" | grep -q 'demo-board.scad: STALE' || { printf '%s\n' "$out"; fail "stale board not reported"; }
+make verify >/dev/null
+echo "verify failed as expected"
+
+echo "== no kicad-cli: board .scad still builds"
+rm scad/pcb/demo-board.*
+out=$(make KICAD_CLI=no-such-kicad-cli pcb 2>&1)
+test -s scad/pcb/demo-board.scad && test ! -e scad/pcb/demo-board.stl
+printf '%s\n' "$out" | grep -q 'WARNING: no-such-kicad-cli not found' || fail "missing kicad-cli not reported"
+
+echo "== options: 2 layers, no example"
+p=$work/two-layer
+render "$p" -d copper_layers=2
+test -f "$p/pcb/two-layer.kicad_pcb" && test ! -e "$p/pcb/two-layer.kicad_dru"
+p=$work/bare
+render "$p" -d include_example=false -d license=none
+cd "$p"
+test -f pcb/CLAUDE.md && test -z "$(ls pcb/*.kicad_* 2>/dev/null)" && test ! -e scad/enclosure.scad
+make check
+make verify
+
+echo "== recopy: project pcb files kept, template files restored"
+p=$work/recopy
+render "$p"
+cd "$p"
+for f in pcb/recopy.kicad_pcb pcb/recopy.kicad_pro scad/enclosure.scad; do echo "# local edit" >>"$f"; done
+for f in tools/scad.d/kicad.mk tools/kicad2scad.py pcb/CLAUDE.md; do echo "# local edit" >>"$f"; done
+copier recopy --quiet --defaults --overwrite --vcs-ref=HEAD 2>/dev/null
+for f in pcb/recopy.kicad_pcb pcb/recopy.kicad_pro scad/enclosure.scad; do
+  tail -1 "$f" | grep -q '# local edit' || fail "$f: project edit was overwritten"
+done
+for f in tools/scad.d/kicad.mk tools/kicad2scad.py pcb/CLAUDE.md; do
+  ! tail -1 "$f" | grep -q '# local edit' || fail "$f: template file was not restored"
+done
+
+echo "==== monorepo"
+m=$work/mono
+render "$m" -d layout=monorepo -d license=none
+cd "$m"
+test -f KICAD.md && test -f OPENSCAD.md && test ! -e pcb && test ! -e scad
+grep -q '@KICAD.md' CLAUDE.md
+# A project with a board, and one without
+mkdir -p gadget/pcb gadget/scad plain/scad
+cp "$repo/tests/fixtures/fixture.kicad_pcb" gadget/pcb/
+cat >gadget/scad/tray.scad <<'EOF'
+include <pcb/fixture.scad>
+linear_extrude(2) offset(r = 2) fixture_outline_2d();
+EOF
+cat >gadget/scad/assembly.scad <<'EOF'
+include <pcb/fixture.scad>
+fixture_model();
+EOF
+echo 'cube(10);' >plain/scad/cube.scad
+test "$(make -s projects | tr '\n' ' ')" = "gadget plain "
+make
+test -s gadget/scad/pcb/fixture.scad && test -s gadget/scad/pcb/fixture.stl && test -s gadget/models/tray.stl && test -s plain/models/cube.stl
+make check
+make verify
+list_out=$(make -s list); grep -q '^boards: *fixture$' <<<"$list_out"
+echo "monorepo OK"
+
+echo "ALL OK"

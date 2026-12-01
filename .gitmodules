@@ -1,0 +1,3 @@
+[submodule "copier-scad"]
+	path = copier-scad
+	url = ../copier-scad
