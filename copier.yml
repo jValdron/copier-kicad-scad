@@ -31,6 +31,30 @@ _skip_if_exists:
   - /pcb/*.kicad_pcb
   - /pcb/*.kicad_dru
 
+# ...and `copier update` doesn't render them at all, so it never recreates a
+# deleted one or deletes one when an answer changes (see copier-scad/copier.yml).
+# The first entries are copier's defaults (setting _exclude replaces them).
+_exclude:
+  - "~*"
+  - "*.py[co]"
+  - __pycache__
+  - .git
+  - .DS_Store
+  - .svn
+  - "{% if _copier_operation == 'update' %}/parts.mk{% endif %}"
+  - "{% if _copier_operation == 'update' %}/README.md{% endif %}"
+  - "{% if _copier_operation == 'update' %}/CLAUDE.md{% endif %}"
+  - "{% if _copier_operation == 'update' %}/LICENSE{% endif %}"
+  - "{% if _copier_operation == 'update' %}/scad/params.scad{% endif %}"
+  - "{% if _copier_operation == 'update' %}/scad/common.scad{% endif %}"
+  - "{% if _copier_operation == 'update' %}/scad/example.scad{% endif %}"
+  - "{% if _copier_operation == 'update' %}/scad/assembly.scad{% endif %}"
+  - "{% if _copier_operation == 'update' %}/scad/enclosure.scad{% endif %}"
+  - "{% if _copier_operation == 'update' %}/pcb/*.kicad_pro{% endif %}"
+  - "{% if _copier_operation == 'update' %}/pcb/*.kicad_sch{% endif %}"
+  - "{% if _copier_operation == 'update' %}/pcb/*.kicad_pcb{% endif %}"
+  - "{% if _copier_operation == 'update' %}/pcb/*.kicad_dru{% endif %}"
+
 # --- copier-scad's questions (same names, so its files render unchanged)
 
 layout:
