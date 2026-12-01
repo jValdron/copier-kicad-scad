@@ -7,6 +7,8 @@
 #   make pcb          regenerate scad/pcb/ from the boards
 #   make verify       also fails if a committed scad/pcb/<board>.scad is stale
 #   make fab          masks and fab files for making the boards, in fab/<board>/
+#   make print        print the fab sheets, asking before each one (paper to load);
+#                     make print-steps / print-transfer / print-transparency for one
 #
 # scad/pcb/<board>.scad is committed: it's plain numbers, so the parts build
 # without KiCad and its diff shows what moved on the board. The STL comes from
@@ -27,6 +29,17 @@ FAB_ETCH_FLAGS ?=
 # Paper for the combined print sheets (letter or a4), and the SVG -> PDF
 # converter for them (librsvg; without it the sheets stay SVG)
 FAB_PAPER      ?= letter
+# `make print`: printer (empty = lp's default), lp options for every sheet,
+# and per sheet (paper type, input slot, resolution: see `lpoptions -p
+# <printer> -l`). Set them in parts.mk. print-scaling=none keeps CUPS from
+# shrinking the page to the printable area (prints come out ~96 % without).
+FAB_PRINTER                 ?=
+FAB_PRINT_OPTS              ?= -o media=$(if $(filter a4,$(FAB_PAPER)),A4,Letter) -o print-scaling=none
+FAB_PRINT_TRANSFER_OPTS     ?=
+FAB_PRINT_TRANSPARENCY_OPTS ?=
+FAB_PRINT_STEPS_OPTS        ?=
+FAB_PRINT_TRANSPARENCY_COPIES ?= 2
+LP                          ?= lp
 RSVG_CONVERT   ?= rsvg-convert
 
 KICAD2SCAD := $(PYTHON) -I $(SCAD_TOOLS)/kicad2scad.py
@@ -34,7 +47,7 @@ FABSHEETS  := $(PYTHON) -I -B $(SCAD_TOOLS)/fabsheets.py   # -B: no __pycache__ 
 PCB_SCADS  := $(PCB_BOARDS:%=$(PCB_OUT)/%.scad)
 PCB_STLS   := $(PCB_BOARDS:%=$(PCB_OUT)/%.stl)
 
-.PHONY: pcb fab verify-pcb list-pcb clean-pcb
+.PHONY: pcb fab print print-steps print-transfer print-transparency verify-pcb list-pcb clean-pcb
 
 pcb: $(PCB_SCADS) $(PCB_STLS)
 all: pcb
@@ -105,6 +118,35 @@ fab-%: $(PCB_DIR)/%.kicad_pcb
 	  done; \
 	else ls $$out/$*-transfer-*.svg $$out/$*-transparency-*.svg $$out/$*-steps-*.svg 2>/dev/null; \
 	  echo "WARNING: $(RSVG_CONVERT) not found: print sheets left as SVG (install librsvg for PDFs; print SVGs at 100 %)"; fi
+
+# Rebuild the sheets, then print them: one with print-steps / print-transfer /
+# print-transparency, all three with print. Each asks first, so the right
+# paper can be loaded (Enter = print, s = skip, q = stop); FAB_PRINT_YES=1
+# doesn't ask.
+FAB_SHEETS := steps transfer transparency
+define FAB_PRINT_SH
+ask() { [ -z "$(FAB_PRINT_YES)" ] || return 0; printf '\n%s\n  [Enter] print, [s] skip, [q] quit: ' "$$1"; \
+  read a </dev/tty || exit 1; case "$$a" in q*) exit 0;; s*) return 1;; esac; }; \
+sheet() { for b in $(PCB_BOARDS); do \
+  f=$(FAB_DIR)/$$b/$$b-$$1.pdf; \
+  [ -s $$f ] || { echo "$$b-$$1: no PDF (needs $(RSVG_CONVERT)), skipped"; continue; }; \
+  case $$1 in \
+    steps)        n=1; opts="$(FAB_PRINT_STEPS_OPTS)"; msg="checklist: plain paper";; \
+    transfer)     n=1; opts="$(FAB_PRINT_TRANSFER_OPTS)"; msg="TONER TRANSFER sheet: load transfer paper (label backing: the shiny side is printed)";; \
+    transparency) n=$(FAB_PRINT_TRANSPARENCY_COPIES); opts="$(FAB_PRINT_TRANSPARENCY_OPTS)"; msg="TRANSPARENCY sheet x $$n: load $$n laser transparencies";; \
+  esac; \
+  if ask "$$b, $$msg"; then \
+    echo "$(LP) $(if $(FAB_PRINTER),-d $(FAB_PRINTER) )-n $$n $(FAB_PRINT_OPTS) $$opts $$f"; \
+    $(LP) $(if $(FAB_PRINTER),-d $(FAB_PRINTER)) -n $$n $(FAB_PRINT_OPTS) $$opts $$f; \
+  fi; \
+done; }
+endef
+
+print: fab
+	@set -e; $(FAB_PRINT_SH); for k in $(FAB_SHEETS); do sheet $$k; done
+
+$(FAB_SHEETS:%=print-%): print-%: fab
+	@set -e; $(FAB_PRINT_SH); sheet $*
 
 # Same idea as `verify` for STLs: regenerate and compare with what's on disk
 # (in CI, the commit). The .scad output is deterministic, so compare bytes.

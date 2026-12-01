@@ -59,6 +59,7 @@ include <pcb/<board>.scad>   // include, not use: the variables are the point
 | `*.gbl`, `*.gbs`, `*.gto`, `*.gm1`, ... | Gerbers, for isolation milling (FlatCAM, ...) or a fab house. |
 
 - `FAB_PAPER=a4` for A4 sheets (default `letter`). The sheets need `rsvg-convert` (librsvg) for PDF; without it they stay SVG pages (`<board>-transfer-1.svg`, ...).
+- {% if mono %}`make -C <project> -f "$PWD/tools/scad.mk" print`{% else %}`make print`{% endif %} rebuilds the sheets and prints them (checklist, transfer, transparency x 2) with `lp`, asking before each; `print-steps`, `print-transfer`, `print-transparency` print one, so the right paper can be loaded. Printer and options go in `parts.mk`: `FAB_PRINTER`, `FAB_PRINT_OPTS` (every sheet; default sets the paper and `print-scaling=none`), `FAB_PRINT_{STEPS,TRANSFER,TRANSPARENCY}_OPTS` (paper type, slot, resolution: `lpoptions -p <printer> -l` lists them).
 - The PDFs are 1:1 and each includes the board outline, for lining the layers up. Print at actual size (not "fit to page") and measure the outline before using a print.
 - Each sheet is drawn to go printed side down on its own face of the board (toner transfer, or UV film toner side to the board): bottom layers come out as seen from the top, top layers mirrored. Don't mirror them again.
 
