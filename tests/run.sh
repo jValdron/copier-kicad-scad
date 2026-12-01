@@ -80,6 +80,14 @@ for x in -B_Cu.pdf -B_Mask.pdf -F_Silkscreen.pdf -outline.svg .drl -drl_map.pdf 
   test -s "$f$x" || fail "make fab: missing $f$x"
 done
 test ! -e "$f-F_Cu.pdf" || fail "make fab: single-sided board got an F.Cu mask"
+# Print sheets: PDFs with librsvg, else the SVG pages
+if command -v rsvg-convert >/dev/null; then sheets="$f-transfer.pdf $f-transparency.pdf"; else sheets="$f-transfer-1.svg $f-transparency-1.svg"; fi
+for x in $sheets; do test -s "$x" || fail "make fab: missing $x"; done
+make fab RSVG_CONVERT=no-such-rsvg-convert >/dev/null
+test -s "$f-transfer-1.svg" && test -s "$f-transparency-1.svg" || fail "make fab: no SVG sheets without rsvg-convert"
+grep -q 'COPPER (bottom face)' "$f-transfer-1.svg" && grep -q 'CUT TEMPLATE' "$f-transfer-1.svg" || fail "transfer sheet: missing pieces"
+grep -q 'SOLDER MASK (bottom face)' "$f-transparency-1.svg" && grep -q '3.20 mm  x 4  (mounting)' "$f-transparency-1.svg" || fail "transparency sheet: missing pieces"
+! grep -q 'top face' "$f-transparency-1.svg" || fail "single-sided board got a top mask"
 git check-ignore -q "$f-B_Cu.pdf" || fail "fab/ should be ignored"
 
 echo "== a board change rebuilds only the parts that include it"

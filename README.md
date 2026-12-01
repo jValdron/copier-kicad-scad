@@ -20,7 +20,8 @@ Everything a [copier-scad project gets](https://github.com/jValdron/copier-scad#
 | Path | Owner | What it is |
 |---|---|---|
 | `tools/kicad2scad.py` | template | `.kicad_pcb` → `.scad` (python3 stdlib, no KiCad needed) |
-| `tools/scad.d/kicad.mk` | template | Bridge rules, included by `tools/scad.mk`: `make pcb`, board files before parts, `verify` also checks `scad/pcb/`, `list` shows boards, `make fab` plots etch / solder mask / silkscreen masks, outline, drill files and Gerbers into `fab/<board>/` |
+| `tools/fabsheets.py` | template | `make fab` print sheets: the home-fab layers laid out 1:1 on letter / A4 pages (python3 stdlib) |
+| `tools/scad.d/kicad.mk` | template | Bridge rules, included by `tools/scad.mk`: `make pcb`, board files before parts, `verify` also checks `scad/pcb/`, `list` shows boards, `make fab` plots etch / solder mask / silkscreen masks, outline, drill files and Gerbers into `fab/<board>/`, plus print sheets laying them out together (`tools/fabsheets.py`) |
 | `tools/install-kicad.sh` | template | Installs `kicad-cli` from the KiCad 10 PPA (CI) |
 | `pcb/CLAUDE.md` / `KICAD.md` | template | KiCad conventions and how to use the generated board file (single / monorepo) |
 | `pcb/<board>.kicad_{pro,sch,pcb,dru}` | project | Optional starter (`include_example`): 60 × 40 mm board, 4 M3 holes, home-fab design rules, single-sided DRC rule (`copper_layers`) |

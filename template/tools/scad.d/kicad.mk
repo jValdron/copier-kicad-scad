@@ -24,8 +24,13 @@ PCB_STL_FLAGS  ?= --subst-models
 # negative-working resist, e.g. dry film)
 FAB_DIR        ?= fab
 FAB_ETCH_FLAGS ?=
+# Paper for the combined print sheets (letter or a4), and the SVG -> PDF
+# converter for them (librsvg; without it the sheets stay SVG)
+FAB_PAPER      ?= letter
+RSVG_CONVERT   ?= rsvg-convert
 
 KICAD2SCAD := $(PYTHON) -I $(SCAD_TOOLS)/kicad2scad.py
+FABSHEETS  := $(PYTHON) -I $(SCAD_TOOLS)/fabsheets.py
 PCB_SCADS  := $(PCB_BOARDS:%=$(PCB_OUT)/%.scad)
 PCB_STLS   := $(PCB_BOARDS:%=$(PCB_OUT)/%.stl)
 
@@ -63,6 +68,11 @@ $(PCB_OUT):
 #   <board>-outline.svg            Edge.Cuts only, for cutting the board out
 #   <board>-drl_map.pdf, .drl      drill sizes for hand drilling, Excellon
 #   *.g*                           Gerbers (isolation milling, fab houses)
+#   <board>-transfer.pdf           print sheets, the same layers laid out
+#   <board>-transparency.pdf       together (tools/fabsheets.py): copper +
+#                                  silkscreen + cut template on one page of
+#                                  toner transfer paper, solder masks + drill
+#                                  template + hole sizes on one transparency
 #
 # Each PDF is 1:1 and includes the outline, for lining the layers up: print
 # at actual size. Each is drawn to be laid printed side down on its own face
@@ -72,7 +82,7 @@ $(PCB_OUT):
 fab: $(PCB_BOARDS:%=fab-%)
 fab-%: $(PCB_DIR)/%.kicad_pcb
 	@command -v $(KICAD_CLI) >/dev/null || { echo "$(KICAD_CLI) not found (install KiCad or set KICAD_CLI)"; exit 1; }
-	@set -e; out=$(FAB_DIR)/$*; rm -rf $$out; mkdir -p $$out build; log=build/kicad-cli.log; : >$$log; \
+	@set -e; out=$(FAB_DIR)/$*; svgs=build/fab/$*; rm -rf $$out $$svgs; mkdir -p $$out $$svgs; log=build/kicad-cli.log; : >$$log; \
 	layers=$$($(KICAD2SCAD) --fab-layers $<); \
 	plot() { $(KICAD_CLI) pcb export "$$@" >>$$log 2>&1 || { cat $$log; exit 1; }; }; \
 	for l in $$layers; do \
@@ -81,10 +91,19 @@ fab-%: $(PCB_DIR)/%.kicad_pcb
 	              *.Mask) opts="--drill-shape-opt 0";; *) opts="--drill-shape-opt 0 --exclude-value";; esac; \
 	  f=$$out/$*-$$(echo $$l | tr . _).pdf; echo "$$f"; \
 	  plot pdf --mode-single --black-and-white $$mirror $$opts -l $$l,Edge.Cuts -o $$f $<; \
+	  plot svg --mode-single --black-and-white --exclude-drawing-sheet $$mirror $$(echo "$$opts" | sed 's/ *--exclude-value//') -l $$l,Edge.Cuts -o $$svgs/$$(echo $$l | tr . _).svg $<; \
 	done; \
 	echo "$$out/$*-outline.svg"; plot svg --mode-single --black-and-white --exclude-drawing-sheet --fit-page-to-board -l Edge.Cuts -o $$out/$*-outline.svg $<; \
 	echo "$$out/$*.drl, $$out/$*-drl_map.pdf"; plot drill --format excellon --generate-map --map-format pdf -o $$out/ $<; \
-	echo "$$out/ (Gerbers)"; plot gerbers --check-zones -l $$(echo $$layers | tr ' ' ,),Edge.Cuts -o $$out/ $<
+	echo "$$out/ (Gerbers)"; plot gerbers --check-zones -l $$(echo $$layers | tr ' ' ,),Edge.Cuts -o $$out/ $<; \
+	$(FABSHEETS) --paper $(FAB_PAPER) $< $$svgs $$out/$*.drl $$out/$* >/dev/null; \
+	if command -v $(RSVG_CONVERT) >/dev/null; then \
+	  for k in transfer transparency; do \
+	    pages=$$(ls $$out/$*-$$k-*.svg 2>/dev/null | sort -V); [ -n "$$pages" ] || continue; \
+	    echo "$$out/$*-$$k.pdf"; $(RSVG_CONVERT) -f pdf -o $$out/$*-$$k.pdf $$pages; rm $$pages; \
+	  done; \
+	else ls $$out/$*-transfer-*.svg $$out/$*-transparency-*.svg 2>/dev/null; \
+	  echo "WARNING: $(RSVG_CONVERT) not found: print sheets left as SVG (install librsvg for PDFs; print SVGs at 100 %)"; fi
 
 # Same idea as `verify` for STLs: regenerate and compare with what's on disk
 # (in CI, the commit). The .scad output is deterministic, so compare bytes.

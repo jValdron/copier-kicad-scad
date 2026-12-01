@@ -51,10 +51,13 @@ include <pcb/<board>.scad>   // include, not use: the variables are the point
 | `<board>-B_Cu.pdf` (`-F_Cu`) | Etch mask: black = copper, small dots at hole centres as drill guides. Positive; `FAB_ETCH_FLAGS=--negative` for negative resist (dry film). |
 | `<board>-B_Mask.pdf` (`-F_Mask`) | UV solder mask: black = pad openings (left uncured, washed out). |
 | `<board>-F_Silkscreen.pdf` (`-B_`) | Silkscreen, for toner transfer. |
+| `<board>-transfer.pdf` | Print sheet for toner transfer paper: copper and silkscreen (plus a spare of each when they fit), a cut template and a ruler on one page. |
+| `<board>-transparency.pdf` | Print sheet for a laser transparency: solder masks, a drill template and the hole sizes. Print it twice and stack the masks (toner leaks UV). |
 | `<board>-outline.svg` | Edge.Cuts only, for cutting the board out (laser, CNC, scribing). |
 | `<board>.drl`, `<board>-drl_map.pdf` | Excellon drill file; the map lists hole sizes for hand drilling. |
 | `*.gbl`, `*.gbs`, `*.gto`, `*.gm1`, ... | Gerbers, for isolation milling (FlatCAM, ...) or a fab house. |
 
+- `FAB_PAPER=a4` for A4 sheets (default `letter`). The sheets need `rsvg-convert` (librsvg) for PDF; without it they stay SVG pages (`<board>-transfer-1.svg`, ...).
 - The PDFs are 1:1 and each includes the board outline, for lining the layers up. Print at actual size (not "fit to page") and measure the outline before using a print.
 - Each sheet is drawn to go printed side down on its own face of the board (toner transfer, or UV film toner side to the board): bottom layers come out as seen from the top, top layers mirrored. Don't mirror them again.
 
