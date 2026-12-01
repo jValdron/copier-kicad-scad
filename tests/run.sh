@@ -28,6 +28,7 @@ render() { # dest [extra copier args...]
     || copier copy --quiet --defaults "$@" "$repo" "$dest"
 }
 fail() { echo "FAIL: $*"; exit 1; }
+openscad=${OPENSCAD:-openscad}   # CI installs an AppImage and sets $OPENSCAD
 
 echo "==== copier-scad suite"
 [ -n "${SKIP_PARENT:-}" ] || TEMPLATE=$repo "$repo/copier-scad/tests/run.sh"
@@ -45,9 +46,9 @@ assert(fixture_part("J2")[4] == "bottom");
 assert(len(fixture_holes) == 2 && len(fixture_cutouts) == 1);
 fixture_mock();
 EOF
-openscad --backend=manifold --hardwarnings -q -o "$work/fixture-mock.stl" "$work/use-fixture.scad"
+"$openscad" --backend=manifold --hardwarnings -q -o "$work/fixture-mock.stl" "$work/use-fixture.scad"
 echo 'bad = fixture_part("J9");  // an assignment: a failed assert statement after geometry does not fail the export' >>"$work/use-fixture.scad"
-if openscad --backend=manifold --hardwarnings -q -o "$work/x.stl" "$work/use-fixture.scad" 2>/dev/null; then fail "unknown ref should fail"; fi
+if "$openscad" --backend=manifold --hardwarnings -q -o "$work/x.stl" "$work/use-fixture.scad" 2>/dev/null; then fail "unknown ref should fail"; fi
 echo "kicad2scad OK"
 
 echo "==== single layout with starter board"
