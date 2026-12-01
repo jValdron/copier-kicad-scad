@@ -30,7 +30,7 @@ FAB_PAPER      ?= letter
 RSVG_CONVERT   ?= rsvg-convert
 
 KICAD2SCAD := $(PYTHON) -I $(SCAD_TOOLS)/kicad2scad.py
-FABSHEETS  := $(PYTHON) -I $(SCAD_TOOLS)/fabsheets.py
+FABSHEETS  := $(PYTHON) -I -B $(SCAD_TOOLS)/fabsheets.py   # -B: no __pycache__ in tools/
 PCB_SCADS  := $(PCB_BOARDS:%=$(PCB_OUT)/%.scad)
 PCB_STLS   := $(PCB_BOARDS:%=$(PCB_OUT)/%.stl)
 

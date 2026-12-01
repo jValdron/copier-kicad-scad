@@ -84,6 +84,7 @@ test ! -e "$f-F_Cu.pdf" || fail "make fab: single-sided board got an F.Cu mask"
 if command -v rsvg-convert >/dev/null; then sheets="$f-transfer.pdf $f-transparency.pdf $f-steps.pdf"; else sheets="$f-transfer-1.svg $f-transparency-1.svg $f-steps-1.svg"; fi
 for x in $sheets; do test -s "$x" || fail "make fab: missing $x"; done
 make fab RSVG_CONVERT=no-such-rsvg-convert >/dev/null
+test ! -e tools/__pycache__ || fail "make fab left tools/__pycache__"
 test -s "$f-transfer-1.svg" && test -s "$f-transparency-1.svg" || fail "make fab: no SVG sheets without rsvg-convert"
 grep -q 'COPPER (bottom face)' "$f-transfer-1.svg" && grep -q 'CUT TEMPLATE' "$f-transfer-1.svg" || fail "transfer sheet: missing pieces"
 grep -q 'SOLDER MASK (bottom face)' "$f-transparency-1.svg" && grep -q '3.20 mm  x 4  (mounting)' "$f-transparency-1.svg" || fail "transparency sheet: missing pieces"
