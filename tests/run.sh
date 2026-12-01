@@ -13,9 +13,14 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# copier clones a local template, and with it the copier-scad submodule, over
-# git's file transport, which git blocks for submodules by default.
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+# copier clones a local template, and with it the copier-scad submodule:
+# - over git's file transport, which git blocks for submodules by default;
+# - from the submodule's relative URL (../copier-scad, its sibling on GitHub),
+#   which for a local clone means a directory next to this checkout that
+#   needn't exist (it doesn't in CI). Use this checkout's submodule instead.
+export GIT_CONFIG_COUNT=2 \
+  GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always \
+  GIT_CONFIG_KEY_1=submodule.copier-scad.url GIT_CONFIG_VALUE_1="$repo/copier-scad"
 
 render() { # dest [extra copier args...]
   local dest=$1; shift

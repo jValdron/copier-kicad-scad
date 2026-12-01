@@ -10,7 +10,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install OpenSCAD (latest snapshot)
         run: bash tools/install-openscad.sh   # symlinked from copier-scad, so no exec bit
@@ -32,7 +32,7 @@ jobs:
 
       - name: Upload STLs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: models
           path: "**/models/*.stl"
