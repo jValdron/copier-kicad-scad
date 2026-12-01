@@ -204,7 +204,7 @@ def steps(board, layers, sizes):
                + ". Every piece goes printed side DOWN on its own face, lined up with the edges.")]
 
     b += [("h", "Print and cut")]
-    b += [("c", "Transfer sheet on transfer paper" + ("; transparency twice (stack the two masks)" if mask else "")
+    b += [("c", "Transfer sheet on transfer paper" + ("; transparency (stack its two masks)" if mask else "")
                + ". Darkest toner, scaling off")]
     b += [("c", f"Ruler 100 mm: ____  Cut template {w:g} x {h:g}: ____ x ____  (short: lp -o print-scaling=none, "
                 "or scale 100 / measured %)")]
@@ -301,14 +301,16 @@ def main():
     crop = (board["origin"][0], board["origin"][1] - h, w, h)   # KiCad coords, Y down
     svgs = {p.stem: p for p in Path(a.svg_dir).glob("*.svg")}
 
-    def pieces(kind):
+    def pieces(kind, copies=1):
+        """[(the copies needed, a spare)] per face that has this layer."""
         out = []
         for side in "FB":
             layer = f"{side}_{kind}"
             if layer in svgs:
                 title = f"{KIND[kind]} ({FACE[side]} face{', mirrored' if side == 'F' else ''})"
-                out.append((layer_piece(svgs[layer], crop, side == "F", title),
-                            layer_piece(svgs[layer], crop, side == "F", f"{KIND[kind]} {FACE[side]}, spare")))
+                need = [layer_piece(svgs[layer], crop, side == "F",
+                                    title + (f" {i}/{copies}" if copies > 1 else "")) for i in range(1, copies + 1)]
+                out.append((need, layer_piece(svgs[layer], crop, side == "F", f"{KIND[kind]} {FACE[side]}, spare")))
         return out
 
     paper = PAPER[a.paper]
@@ -319,8 +321,8 @@ def main():
             "Print at actual size (not fit to page), darkest toner. Check the ruler, then cut the pieces apart.",
             "Each goes printed side DOWN on its own face, lined up with the board's edges. Don't mirror anything.",
             "Copper before silkscreen: toner on the other face would protect its copper from the etchant.",
-        ], [p for p, _ in transfer] + [cut_piece(board)], [s for _, s in transfer]))
-    masks = pieces("Mask")
+        ], [p for need, _ in transfer for p in need] + [cut_piece(board)], [s for _, s in transfer]))
+    masks = pieces("Mask", copies=2)    # stacked: one layer of toner lets UV through
     if masks or holes:
         sizes = {}
         for *_, d in holes:
@@ -329,10 +331,10 @@ def main():
         table = [f"{d:.2f} mm  x {n}" + ("  (mounting)" if d in mounting else "") for d, n in sorted(sizes.items())]
         table += ["", "Etched pads have a centre dot:", "drill from the copper side."]
         sheets.append(("transparency", f"{name}: LASER TRANSPARENCY", [
-            "Print at actual size. Toner lets some UV through: print this page twice and stack two masks,",
-            "same way up, lined up. Black = pad openings (shaded, washed out after exposure).",
+            "Print at actual size. Toner lets some UV through: stack masks 1/2 and 2/2 of a face, both printed",
+            "side down, lined up. Black = pad openings (shaded, washed out after exposure).",
             "Lay each piece printed side DOWN on its own face.",
-        ], [p for p, _ in masks] + ([drill_piece(board, crop, holes), notes_piece("DRILL SIZES", table)] if holes else []),
+        ], [p for need, _ in masks for p in need] + ([drill_piece(board, crop, holes), notes_piece("DRILL SIZES", table)] if holes else []),
             [s for _, s in masks]))
 
     out = Path(a.out_prefix)

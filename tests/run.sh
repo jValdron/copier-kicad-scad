@@ -87,13 +87,13 @@ make fab RSVG_CONVERT=no-such-rsvg-convert >/dev/null
 test ! -e tools/__pycache__ || fail "make fab left tools/__pycache__"
 test -s "$f-transfer-1.svg" && test -s "$f-transparency-1.svg" || fail "make fab: no SVG sheets without rsvg-convert"
 grep -q 'COPPER (bottom face)' "$f-transfer-1.svg" && grep -q 'CUT TEMPLATE' "$f-transfer-1.svg" || fail "transfer sheet: missing pieces"
-grep -q 'SOLDER MASK (bottom face)' "$f-transparency-1.svg" && grep -q '3.20 mm  x 4  (mounting)' "$f-transparency-1.svg" || fail "transparency sheet: missing pieces"
+grep -q 'SOLDER MASK (bottom face) 2/2' "$f-transparency-1.svg" && grep -q '3.20 mm  x 4  (mounting)' "$f-transparency-1.svg" || fail "transparency sheet: missing pieces"
 ! grep -q 'top face' "$f-transparency-1.svg" || fail "single-sided board got a top mask"
 grep -q 'MAKING THE BOARD' "$f-steps-1.svg" && grep -q 'Copper on the bottom face' "$f-steps-1.svg" && test ! -e "$f-steps-2.svg" || fail "steps: missing checklist"
 if command -v rsvg-convert >/dev/null; then
   out=$(make print FAB_PRINT_YES=1 LP=echo FAB_PRINTER=demo FAB_PRINT_TRANSFER_OPTS='-o MediaType=THICK')
   grep -q -- '-d demo -n 1 -o media=Letter -o print-scaling=none -o MediaType=THICK fab/demo-board/demo-board-transfer.pdf' <<<"$out" || { printf '%s\n' "$out"; fail "make print: transfer"; }
-  grep -q -- '-n 2 .*demo-board-transparency.pdf' <<<"$out" && grep -q 'demo-board-steps.pdf' <<<"$out" || { printf '%s\n' "$out"; fail "make print: sheets"; }
+  grep -q -- '-n 1 .*demo-board-transparency.pdf' <<<"$out" && grep -q 'demo-board-steps.pdf' <<<"$out" || { printf '%s\n' "$out"; fail "make print: sheets"; }
   out=$(make print-transparency FAB_PRINT_YES=1 LP=echo)
   lp_lines=$(grep -- 'print-scaling=none' <<<"$out")
   grep -q 'transparency.pdf' <<<"$lp_lines" && ! grep -q 'transfer.pdf\|steps.pdf' <<<"$lp_lines" || { printf '%s\n' "$out"; fail "make print-transparency"; }

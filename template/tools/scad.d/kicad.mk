@@ -38,7 +38,6 @@ FAB_PRINT_OPTS              ?= -o media=$(if $(filter a4,$(FAB_PAPER)),A4,Letter
 FAB_PRINT_TRANSFER_OPTS     ?=
 FAB_PRINT_TRANSPARENCY_OPTS ?=
 FAB_PRINT_STEPS_OPTS        ?=
-FAB_PRINT_TRANSPARENCY_COPIES ?= 2
 LP                          ?= lp
 RSVG_CONVERT   ?= rsvg-convert
 
@@ -133,7 +132,7 @@ sheet() { for b in $(PCB_BOARDS); do \
   case $$1 in \
     steps)        n=1; opts="$(FAB_PRINT_STEPS_OPTS)"; msg="checklist: plain paper";; \
     transfer)     n=1; opts="$(FAB_PRINT_TRANSFER_OPTS)"; msg="TONER TRANSFER sheet: load transfer paper (label backing: the shiny side is printed)";; \
-    transparency) n=$(FAB_PRINT_TRANSPARENCY_COPIES); opts="$(FAB_PRINT_TRANSPARENCY_OPTS)"; msg="TRANSPARENCY sheet x $$n: load $$n laser transparencies";; \
+    transparency) n=1; opts="$(FAB_PRINT_TRANSPARENCY_OPTS)"; msg="TRANSPARENCY sheet: load a laser transparency";; \
   esac; \
   if ask "$$b, $$msg"; then \
     echo "$(LP) $(if $(FAB_PRINTER),-d $(FAB_PRINTER) )-n $$n $(FAB_PRINT_OPTS) $$opts $$f"; \
