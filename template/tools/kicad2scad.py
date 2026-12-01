@@ -4,6 +4,8 @@
 Usage: kicad2scad.py BOARD.kicad_pcb OUT.scad [--stl NAME.stl]
        kicad2scad.py --origin BOARD.kicad_pcb   (prints kicad-cli's --user-origin
                                                  for an STL in the board frame)
+       kicad2scad.py --fab-layers BOARD.kicad_pcb  (prints the copper, mask and
+                                                 silkscreen layers `make fab` plots)
 
 Managed by the copier-kicad-scad template: `copier update` overwrites this file.
 
@@ -385,13 +387,57 @@ def render(board, name, source, stl):
     return "\n".join(out) + "\n"
 
 
+def fab_layers(path):
+    """Layers worth a mask: copper and solder mask on each side that carries
+    copper (tracks, arcs, zones, SMD pads; vias mean both), silkscreen on each
+    side that has parts. A board with no copper yet gets both sides, unless
+    its .kicad_dru disallows tracks on F.Cu (the single-sided starter rule)."""
+    pcb = parse(Path(path).read_text())
+    copper, parts = set(), set()
+
+    def add(layers):
+        for l in layers:
+            if l in ("F.Cu", "B.Cu"):
+                copper.add(l[0])
+            elif l in ("*.Cu", "F&B.Cu"):
+                copper.update("FB")
+
+    for node in pcb[1:]:
+        if not (isinstance(node, list) and node):
+            continue
+        if node[0] in ("segment", "arc"):
+            add([layer_of(node)])
+        elif node[0] == "via":
+            copper.update("FB")
+        elif node[0] == "zone":
+            add([layer_of(node)] + (child(node, "layers") or [None])[1:])
+        elif node[0] == "footprint":
+            parts.add("B" if layer_of(node) == "B.Cu" else "F")
+            for pad in children(node, "pad"):
+                if len(pad) > 2 and pad[2] == "smd":
+                    add((child(pad, "layers") or [None])[1:])
+    if not copper:
+        dru = Path(path).with_suffix(".kicad_dru")
+        single = dru.is_file() and re.search(r'\(layer "F\.Cu"\)\s*\(constraint disallow[^)]*\btrack', dru.read_text())
+        copper = {"B"} if single else {"F", "B"}
+    return ([f"{s}.Cu" for s in "FB" if s in copper] + [f"{s}.Mask" for s in "FB" if s in copper]
+            + [f"{s}.Silkscreen" for s in "FB" if s in parts])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("board")
     ap.add_argument("out", nargs="?")
     ap.add_argument("--origin", action="store_true", help="print the board frame origin as kicad-cli --user-origin")
+    ap.add_argument("--fab-layers", action="store_true", help="print the layers `make fab` plots (copper, mask, silkscreen)")
     ap.add_argument("--stl", help="file name of the kicad-cli STL export, next to OUT (adds <b>_model())")
     a = ap.parse_args()
+    if a.fab_layers:
+        try:
+            print(" ".join(fab_layers(a.board)))
+        except (ValueError, OSError) as e:
+            sys.exit(f"kicad2scad: {e}")
+        return
     try:
         board = read_board(a.board)
     except (ValueError, OSError) as e:

@@ -37,6 +37,8 @@ echo "==== kicad2scad: golden output"
 (cd "$repo/tests/fixtures" && python3 -I "$repo/template/tools/kicad2scad.py" fixture.kicad_pcb "$work/fixture.scad" --stl fixture.stl)
 diff -u "$repo/tests/fixtures/fixture.scad" "$work/fixture.scad" || fail "kicad2scad output changed (regenerate tests/fixtures/fixture.scad if intended)"
 test "$(python3 -I "$repo/template/tools/kicad2scad.py" --origin "$repo/tests/fixtures/fixture.kicad_pcb")" = 100x130mm
+# No copper on the fixture: both sides; parts on both sides: both silkscreens
+test "$(python3 -I "$repo/template/tools/kicad2scad.py" --fab-layers "$repo/tests/fixtures/fixture.kicad_pcb")" = "F.Cu B.Cu F.Mask B.Mask F.Silkscreen B.Silkscreen"
 # The generated module and lookup work in OpenSCAD, and an unknown ref fails
 cat >"$work/use-fixture.scad" <<'EOF'
 include <fixture.scad>
@@ -70,6 +72,15 @@ test -s scad/pcb/demo-board.scad && test -s scad/pcb/demo-board.stl && test -s m
 grep -q '^demo_board_holes = ' scad/pcb/demo-board.scad
 git check-ignore -q scad/pcb/demo-board.stl || fail "board STL should be ignored"
 ! git check-ignore -q scad/pcb/demo-board.scad || fail "board .scad should be committed"
+
+echo "== make fab: masks for the single-sided starter"
+make fab >/dev/null
+f=fab/demo-board/demo-board
+for x in -B_Cu.pdf -B_Mask.pdf -F_Silkscreen.pdf -outline.svg .drl -drl_map.pdf -B_Cu.gbl -Edge_Cuts.gm1; do
+  test -s "$f$x" || fail "make fab: missing $f$x"
+done
+test ! -e "$f-F_Cu.pdf" || fail "make fab: single-sided board got an F.Cu mask"
+git check-ignore -q "$f-B_Cu.pdf" || fail "fab/ should be ignored"
 
 echo "== a board change rebuilds only the parts that include it"
 mtimes() { stat -c '%y' scad/pcb/demo-board.scad models/enclosure.stl models/example.stl; }

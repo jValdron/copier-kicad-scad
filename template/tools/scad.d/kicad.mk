@@ -6,6 +6,7 @@
 #
 #   make pcb          regenerate scad/pcb/ from the boards
 #   make verify       also fails if a committed scad/pcb/<board>.scad is stale
+#   make fab          masks and fab files for making the boards, in fab/<board>/
 #
 # scad/pcb/<board>.scad is committed: it's plain numbers, so the parts build
 # without KiCad and its diff shows what moved on the board. The STL comes from
@@ -19,12 +20,16 @@ PCB_OUT        ?= $(SCAD_DIR)/pcb
 PCB_BOARDS     ?= $(basename $(notdir $(wildcard $(PCB_DIR)/*.kicad_pcb)))
 # Extra `kicad-cli pcb export stl` flags (e.g. --include-tracks --include-pads)
 PCB_STL_FLAGS  ?= --subst-models
+# `make fab` output, and extra flags for the copper masks (--negative for
+# negative-working resist, e.g. dry film)
+FAB_DIR        ?= fab
+FAB_ETCH_FLAGS ?=
 
 KICAD2SCAD := $(PYTHON) -I $(SCAD_TOOLS)/kicad2scad.py
 PCB_SCADS  := $(PCB_BOARDS:%=$(PCB_OUT)/%.scad)
 PCB_STLS   := $(PCB_BOARDS:%=$(PCB_OUT)/%.stl)
 
-.PHONY: pcb verify-pcb list-pcb clean-pcb
+.PHONY: pcb fab verify-pcb list-pcb clean-pcb
 
 pcb: $(PCB_SCADS) $(PCB_STLS)
 all: pcb
@@ -47,6 +52,40 @@ $(PCB_OUT)/%.stl: $(PCB_DIR)/%.kicad_pcb $(SCAD_TOOLS)/kicad2scad.py | $(PCB_OUT
 $(PCB_OUT):
 	mkdir -p $@ build
 
+# Masks for making the board at home, plus the files for a CNC or a fab house.
+# Not committed (fab/ is ignored): they're plots of the board, made on demand.
+#
+#   <board>-B_Cu.pdf, -F_Cu.pdf    etch masks, black = copper, holes marked
+#                                  small as drill guides
+#   <board>-B_Mask.pdf, ...        UV solder mask: black = pad openings (kept
+#                                  uncured, washed out)
+#   <board>-F_Silkscreen.pdf, ...  silkscreen (toner transfer)
+#   <board>-outline.svg            Edge.Cuts only, for cutting the board out
+#   <board>-drl_map.pdf, .drl      drill sizes for hand drilling, Excellon
+#   *.g*                           Gerbers (isolation milling, fab houses)
+#
+# Each PDF is 1:1 and includes the outline, for lining the layers up: print
+# at actual size. Each is drawn to be laid printed side down on its own face
+# of the board (toner transfer or UV film): bottom layers as seen from the
+# top, top layers mirrored. Only the sides that carry copper / parts are
+# plotted (kicad2scad.py --fab-layers).
+fab: $(PCB_BOARDS:%=fab-%)
+fab-%: $(PCB_DIR)/%.kicad_pcb
+	@command -v $(KICAD_CLI) >/dev/null || { echo "$(KICAD_CLI) not found (install KiCad or set KICAD_CLI)"; exit 1; }
+	@set -e; out=$(FAB_DIR)/$*; rm -rf $$out; mkdir -p $$out build; log=build/kicad-cli.log; : >$$log; \
+	layers=$$($(KICAD2SCAD) --fab-layers $<); \
+	plot() { $(KICAD_CLI) pcb export "$$@" >>$$log 2>&1 || { cat $$log; exit 1; }; }; \
+	for l in $$layers; do \
+	  case $$l in F.*) mirror=--mirror;; *) mirror=;; esac; \
+	  case $$l in *.Cu) opts="--drill-shape-opt 1 --check-zones $(FAB_ETCH_FLAGS)";; \
+	              *.Mask) opts="--drill-shape-opt 0";; *) opts="--drill-shape-opt 0 --exclude-value";; esac; \
+	  f=$$out/$*-$$(echo $$l | tr . _).pdf; echo "$$f"; \
+	  plot pdf --mode-single --black-and-white $$mirror $$opts -l $$l,Edge.Cuts -o $$f $<; \
+	done; \
+	echo "$$out/$*-outline.svg"; plot svg --mode-single --black-and-white --exclude-drawing-sheet --fit-page-to-board -l Edge.Cuts -o $$out/$*-outline.svg $<; \
+	echo "$$out/$*.drl, $$out/$*-drl_map.pdf"; plot drill --format excellon --generate-map --map-format pdf -o $$out/ $<; \
+	echo "$$out/ (Gerbers)"; plot gerbers --check-zones -l $$(echo $$layers | tr ' ' ,),Edge.Cuts -o $$out/ $<
+
 # Same idea as `verify` for STLs: regenerate and compare with what's on disk
 # (in CI, the commit). The .scad output is deterministic, so compare bytes.
 verify: verify-pcb
@@ -67,3 +106,4 @@ list-pcb:
 clean: clean-pcb
 clean-pcb:
 	rm -f $(PCB_SCADS) $(PCB_STLS)
+	rm -rf $(FAB_DIR)

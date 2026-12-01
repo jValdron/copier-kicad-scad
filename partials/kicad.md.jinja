@@ -42,6 +42,22 @@ include <pcb/<board>.scad>   // include, not use: the variables are the point
 - Printed parts must depend only on the generated `.scad` (numbers), never on `<board>_model()`: the STL depends on the installed KiCad 3D-model libraries and isn't committed.
 - When the board changes, commit the `.kicad_pcb`, the regenerated `scad/pcb/<board>.scad` and the re-exported STLs together. CI's `make verify` fails if `scad/pcb/` is stale.
 
+## Making the board
+
+{% if mono %}`make -C <project> -f "$PWD/tools/scad.mk" fab`{% else %}`make fab`{% endif %} plots everything needed to make each board into `{{ P }}fab/<board>/` (ignored by git; needs `kicad-cli`). Only the sides that carry copper or parts are plotted:
+
+| File | Use |
+|---|---|
+| `<board>-B_Cu.pdf` (`-F_Cu`) | Etch mask: black = copper, small dots at hole centres as drill guides. Positive; `FAB_ETCH_FLAGS=--negative` for negative resist (dry film). |
+| `<board>-B_Mask.pdf` (`-F_Mask`) | UV solder mask: black = pad openings (left uncured, washed out). |
+| `<board>-F_Silkscreen.pdf` (`-B_`) | Silkscreen, for toner transfer. |
+| `<board>-outline.svg` | Edge.Cuts only, for cutting the board out (laser, CNC, scribing). |
+| `<board>.drl`, `<board>-drl_map.pdf` | Excellon drill file; the map lists hole sizes for hand drilling. |
+| `*.gbl`, `*.gbs`, `*.gto`, `*.gm1`, ... | Gerbers, for isolation milling (FlatCAM, ...) or a fab house. |
+
+- The PDFs are 1:1 and each includes the board outline, for lining the layers up. Print at actual size (not "fit to page") and measure the outline before using a print.
+- Each sheet is drawn to go printed side down on its own face of the board (toner transfer, or UV film toner side to the board): bottom layers come out as seen from the top, top layers mirrored. Don't mirror them again.
+
 ## Board design
 
 - Fab: {{ fab }}.

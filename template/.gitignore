@@ -11,3 +11,6 @@ _autosave-*
 
 # Preview-only board model, made by `make` (scad/pcb/<board>.stl)
 **/scad/pcb/*.stl
+
+# Board masks and fab files, made by `make fab`
+fab/
