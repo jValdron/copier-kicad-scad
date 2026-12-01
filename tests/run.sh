@@ -95,6 +95,7 @@ if command -v rsvg-convert >/dev/null; then
   grep -q -- '-d demo -n 1 -o media=Letter -o print-scaling=none -o MediaType=THICK fab/demo-board/demo-board-transfer.pdf' <<<"$out" || { printf '%s\n' "$out"; fail "make print: transfer"; }
   grep -q -- '-n 1 .*demo-board-transparency.pdf' <<<"$out" && grep -q 'demo-board-steps.pdf' <<<"$out" || { printf '%s\n' "$out"; fail "make print: sheets"; }
   out=$(make print-transparency FAB_PRINT_YES=1 LP=echo)
+  grep -q -- '-d Brother_HL-L2320D -n 1 .*MediaType=THIN -o Resolution=600dpi' <<<"$out" || { printf '%s\n' "$out"; fail "make print: Brother defaults"; }
   lp_lines=$(grep -- 'print-scaling=none' <<<"$out")
   grep -q 'transparency.pdf' <<<"$lp_lines" && ! grep -q 'transfer.pdf\|steps.pdf' <<<"$lp_lines" || { printf '%s\n' "$out"; fail "make print-transparency"; }
 fi

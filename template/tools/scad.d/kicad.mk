@@ -29,15 +29,22 @@ FAB_ETCH_FLAGS ?=
 # Paper for the combined print sheets (letter or a4), and the SVG -> PDF
 # converter for them (librsvg; without it the sheets stay SVG)
 FAB_PAPER      ?= letter
-# `make print`: printer (empty = lp's default), lp options for every sheet,
-# and per sheet (paper type, input slot, resolution: see `lpoptions -p
-# <printer> -l`). Set them in parts.mk. print-scaling=none keeps CUPS from
-# shrinking the page to the printable area (prints come out ~96 % without).
-FAB_PRINTER                 ?=
+# `make print`: printer, lp options for every sheet, and per sheet (paper type,
+# input slot, resolution: `lpoptions -p <printer> -l` lists them). Override in
+# parts.mk; for another printer set FAB_PRINTER (empty = lp's default printer)
+# and the three per-sheet options.
+# print-scaling=none keeps CUPS from shrinking the page to the printable area
+# (prints come out ~96 % without it).
+# Defaults: Brother HL-L2320D on the brlaser driver (Brother's own driver
+# always shrinks the page to its margins), transfer paper and transparencies
+# in the manual slot. It drops jobs it can't do without an error (nothing
+# prints, the Ready light blinks, CUPS says completed): MediaType=TRANS and
+# Resolution=1200x600dpi do that, so transparencies print as THIN, at 600 dpi.
+FAB_PRINTER                 ?= Brother_HL-L2320D
 FAB_PRINT_OPTS              ?= -o media=$(if $(filter a4,$(FAB_PAPER)),A4,Letter) -o print-scaling=none
-FAB_PRINT_TRANSFER_OPTS     ?=
-FAB_PRINT_TRANSPARENCY_OPTS ?=
-FAB_PRINT_STEPS_OPTS        ?=
+FAB_PRINT_TRANSFER_OPTS     ?= -o InputSlot=Manual -o MediaType=THICK -o Resolution=600dpi -o brlaserEconomode=False
+FAB_PRINT_TRANSPARENCY_OPTS ?= -o InputSlot=Manual -o MediaType=THIN -o Resolution=600dpi -o brlaserEconomode=False
+FAB_PRINT_STEPS_OPTS        ?= -o InputSlot=Tray1 -o MediaType=PLAIN
 LP                          ?= lp
 RSVG_CONVERT   ?= rsvg-convert
 
