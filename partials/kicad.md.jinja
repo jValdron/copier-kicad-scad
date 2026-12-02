@@ -52,7 +52,7 @@ include <pcb/<board>.scad>   // include, not use: the variables are the point
 | `<board>-B_Mask.pdf` (`-F_Mask`) | UV solder mask: black = pad openings (left uncured, washed out). |
 | `<board>-F_Silkscreen.pdf` (`-B_`) | Silkscreen, for toner transfer. |
 | `<board>-transfer.pdf` | Print sheet for toner transfer paper: copper and silkscreen (plus a spare of each when they fit), a cut template and a ruler on one page. |
-| `<board>-transparency.pdf` | Print sheet for a laser transparency: two solder masks per face to stack (toner leaks UV), a drill template and the hole sizes. |
+| `<board>-transparency.pdf` | Print sheet for a laser transparency: two solder masks per face to stack (toner leaks UV) and a 1:1 drill map (a symbol per hole size, with the legend). |
 | `<board>-steps.pdf` | The making-it checklist for this board (its faces, size and drill sizes), with blanks to log the settings that worked. |
 | `<board>-outline.svg` | Edge.Cuts only, for cutting the board out (laser, CNC, scribing). |
 | `<board>.drl`, `<board>-drl_map.pdf` | Excellon drill file; the map lists hole sizes for hand drilling. |

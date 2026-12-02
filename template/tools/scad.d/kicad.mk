@@ -91,7 +91,7 @@ $(PCB_OUT):
 #   <board>-transparency.pdf       together (tools/fabsheets.py): copper +
 #                                  silkscreen + cut template on one page of
 #                                  toner transfer paper, solder masks + drill
-#                                  template + hole sizes on one transparency
+#                                  map (a symbol per size) on one transparency
 #   <board>-steps.pdf              the making-it checklist for this board
 #
 # Each PDF is 1:1 and includes the outline, for lining the layers up: print

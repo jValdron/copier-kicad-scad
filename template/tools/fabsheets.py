@@ -11,7 +11,7 @@ Writes, one SVG per page:
     OUT_PREFIX-transfer-<n>.svg      toner transfer paper: copper and
                                      silkscreen, a cut template, a ruler
     OUT_PREFIX-transparency-<n>.svg  laser transparency: solder masks and a
-                                     drill template with the hole sizes
+                                     drill map: a symbol per hole size
     OUT_PREFIX-steps-<n>.svg         plain paper: the making-it checklist for
                                      this board (faces, sizes, drills), with
                                      blanks to log the settings that worked
@@ -79,8 +79,9 @@ def layer_piece(svg_path, crop, mirrored, title):
 
 
 def read_drill(path):
-    """Excellon from kicad-cli (metric, decimal, absolute): [(x, y, d)] in
-    KiCad coordinates (Y down; the file has Y up)."""
+    """Excellon from kicad-cli (metric, decimal, absolute): [(x, y, d, slot)]
+    in KiCad coordinates (Y down; the file has Y up). x, y is the centre;
+    slot is None for a hole, ((x1, y1), (x2, y2)) for a routed slot (G85)."""
     tools, holes, cur = {}, [], None
     for line in Path(path).read_text().splitlines():
         line = line.strip()
@@ -88,8 +89,13 @@ def read_drill(path):
             tools[m[1]] = float(m[2])
         elif m := re.fullmatch(r"T(\d+)", line):
             cur = tools.get(m[1])
-        elif (m := re.match(r"X(-?[\d.]+)Y(-?[\d.]+)", line)) and cur:
-            holes.append((float(m[1]), -float(m[2]), cur))
+        elif (m := re.match(r"X(-?[\d.]+)Y(-?[\d.]+)(?:G85X(-?[\d.]+)Y(-?[\d.]+))?", line)) and cur:
+            a = (float(m[1]), -float(m[2]))
+            if m[3]:
+                b = (float(m[3]), -float(m[4]))
+                holes.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, cur, (a, b)))
+            else:
+                holes.append((*a, cur, None))
     return holes
 
 
@@ -112,23 +118,59 @@ def cut_piece(board):
     return Piece("CUT TEMPLATE" + (f" ({len(board['holes'])} mounting holes)" if board["holes"] else ""), w, h, draw)
 
 
-def drill_piece(board, crop, holes):
+MARK = 1.4         # mm: drill-map symbol size (KiCad's map uses the same idea)
+
+
+def mark(i, cx, cy, r=MARK / 2):
+    """Drill-map symbol number i at (cx, cy): one per hole size, like KiCad's
+    drill map (x, o, +, square, diamond, ...). Each marks the centre."""
+    st = 'fill="none" stroke="#000" stroke-width="0.15"'
+    dot = f'<circle cx="{cx:.3f}" cy="{cy:.3f}" r="0.12" fill="#000"/>'
+    x = f'<path d="M{cx - r:.3f} {cy - r:.3f}l{2 * r:.3f} {2 * r:.3f}M{cx - r:.3f} {cy + r:.3f}l{2 * r:.3f} {-2 * r:.3f}" {st}/>'
+    plus = f'<path d="M{cx - r:.3f} {cy:.3f}h{2 * r:.3f}M{cx:.3f} {cy - r:.3f}v{2 * r:.3f}" {st}/>'
+    circle = f'<circle cx="{cx:.3f}" cy="{cy:.3f}" r="{r:.3f}" {st}/>'
+    square = f'<rect x="{cx - r * 0.8:.3f}" y="{cy - r * 0.8:.3f}" width="{1.6 * r:.3f}" height="{1.6 * r:.3f}" {st}/>'
+    diamond = f'<path d="M{cx:.3f} {cy - r:.3f}L{cx + r:.3f} {cy:.3f}L{cx:.3f} {cy + r:.3f}L{cx - r:.3f} {cy:.3f}Z" {st}/>'
+    tri = (f'<path d="M{cx:.3f} {cy - r:.3f}L{cx + 0.87 * r:.3f} {cy + 0.5 * r:.3f}'
+           f'L{cx - 0.87 * r:.3f} {cy + 0.5 * r:.3f}Z" {st}/>')
+    shapes = [x, circle + dot, plus, square + dot, diamond + dot, tri + dot, circle + x, square + plus, diamond + plus]
+    return shapes[i % len(shapes)] + (circle if i >= len(shapes) else "")
+
+
+def drill_piece(board, crop, holes, sizes):
+    """Drill map at 1:1: a symbol per hole size (see the legend), and holes
+    bigger than the symbol also drawn at their real size."""
     x0, y0, w, h = crop
+    index = {d: i for i, d in enumerate(sorted(sizes))}
 
     def draw(x, y):
         s = f'<path d="{outline_path(board, x, y)}" fill="none" stroke="#000" stroke-width="0.15"/>'
-        for hx, hy, d in holes:
+        for hx, hy, d, slot in holes:
             cx, cy = x + hx - x0, y + hy - y0
-            s += (f'<circle cx="{cx:.3f}" cy="{cy:.3f}" r="{d / 2:.3f}" fill="none" stroke="#000" stroke-width="0.12"/>'
-                  f'<path d="M{cx - 0.6:.3f} {cy:.3f}h1.2M{cx:.3f} {cy - 0.6:.3f}v1.2" stroke="#000" stroke-width="0.1"/>')
+            s += mark(index[d], cx, cy)
+            if slot:
+                (ax, ay), (bx, by) = slot
+                s += (f'<path d="M{x + ax - x0:.3f} {y + ay - y0:.3f}L{x + bx - x0:.3f} {y + by - y0:.3f}" '
+                      f'stroke="#000" stroke-width="{d:.3f}" stroke-linecap="round" stroke-opacity="0.25"/>')
+            elif d > MARK:
+                s += f'<circle cx="{cx:.3f}" cy="{cy:.3f}" r="{d / 2:.3f}" fill="none" stroke="#000" stroke-width="0.12"/>'
         return s
-    return Piece("DRILL TEMPLATE (bottom face)", w, h, draw)
+    return Piece("DRILL MAP (bottom face)", w, h, draw)
 
 
-def notes_piece(title, lines, w=70):
+def legend_piece(sizes, slots, mounting, w=70):
+    """Hole sizes with their drill-map symbols."""
+    lines = ["", "Etched pads have a centre dot:", "drill from the copper side."]
+
     def draw(x, y):
-        return "".join(text(x, y + 4 + 5 * i, s, 3.0) for i, s in enumerate(lines))
-    return Piece(title, w, 5 * len(lines) + 2, draw)
+        s = ""
+        for i, (d, n) in enumerate(sorted(sizes.items())):
+            s += mark(i, x + 1.5, y + 3 + 5 * i)
+            s += text(x + 5, y + 4 + 5 * i, f"{d:.2f} mm  x {n}" + (f" ({slots[d]} slots, shaded)" if slots.get(d) else "")
+                     + ("  (mounting)" if d in mounting else ""), 3.0)
+        y += 5 * len(sizes)
+        return s + "".join(text(x, y + 4 + 5 * i, t, 3.0) for i, t in enumerate(lines))
+    return Piece("DRILL SIZES", w, 5 * (len(sizes) + len(lines)) + 2, draw)
 
 
 def ruler(x, y):
@@ -325,16 +367,17 @@ def main():
     masks = pieces("Mask", copies=2)    # stacked: one layer of toner lets UV through
     if masks or holes:
         sizes = {}
-        for *_, d in holes:
+        slots = {}
+        for *_, d, slot in holes:
             sizes[d] = sizes.get(d, 0) + 1
+            if slot:
+                slots[d] = slots.get(d, 0) + 1
         mounting = {d for _, d, _ in board["holes"]}
-        table = [f"{d:.2f} mm  x {n}" + ("  (mounting)" if d in mounting else "") for d, n in sorted(sizes.items())]
-        table += ["", "Etched pads have a centre dot:", "drill from the copper side."]
         sheets.append(("transparency", f"{name}: LASER TRANSPARENCY", [
             "Print at actual size. Toner lets some UV through: stack masks 1/2 and 2/2 of a face, both printed",
             "side down, lined up. Black = pad openings (shaded, washed out after exposure).",
             "Lay each piece printed side DOWN on its own face.",
-        ], [p for need, _ in masks for p in need] + ([drill_piece(board, crop, holes), notes_piece("DRILL SIZES", table)] if holes else []),
+        ], [p for need, _ in masks for p in need] + ([drill_piece(board, crop, holes, sizes), legend_piece(sizes, slots, mounting)] if holes else []),
             [s for _, s in masks]))
 
     out = Path(a.out_prefix)
@@ -352,7 +395,7 @@ def main():
             f.write_text(page_svg(paper, title, notes, content))
             print(f)
     sizes = {}
-    for *_, d in holes:
+    for *_, d, _ in holes:
         sizes[d] = sizes.get(d, 0) + 1
     blocks = steps(board, list(svgs), sizes)
     for i, page in enumerate(steps_pages(blocks, paper, f"{name}: MAKING THE BOARD"), 1):
