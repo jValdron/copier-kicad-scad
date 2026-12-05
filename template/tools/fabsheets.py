@@ -35,7 +35,7 @@ PAPER = {"letter": (215.9, 279.4), "a4": (210.0, 297.0)}
 MARGIN = 15        # mm: page edge to content (printers can't print the edge)
 GAP = 6            # mm between pieces
 TITLE = 6          # mm: caption above each piece
-HEADER = 24        # mm: page heading
+HEADER = 24        # mm: page heading with three lines of notes; 4.5 more per extra line
 FOOTER = 14        # mm: ruler at the bottom
 RULER = 100        # mm: length of the scale check
 FONT = "DejaVu Sans, Helvetica, Arial, sans-serif"
@@ -86,6 +86,71 @@ def hole_marks(board, mirrored, inside=False):
     def draw(x, y):
         return "".join(reg_mark(x + (w - hx if mirrored else hx), y + h - hy, d, inside) for (hx, hy), d, _ in board["holes"])
     return draw
+
+
+WING_ANGLES = (0, 120, 240)   # degrees, SVG frame (0 = right, 90 = down): three tabs, compact enough
+                              # for two pieces side by side on letter and A4
+WING_L = 12        # mm past the board edge: wraps round the edge with room for tape
+WING_W = 12        # mm wide
+WING_CUT = 1.0     # mm: the cut line runs this far outside the wing, so the wing
+                   # itself carries no toner (folded over, it faces the other face)
+
+
+def ray_hit(poly, o, d):
+    """Farthest distance t > 0 at which the ray o + t*d crosses polygon poly."""
+    best = None
+    for (ax, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]):
+        ex, ey = bx - ax, by - ay
+        den = d[0] * ey - d[1] * ex
+        if abs(den) < 1e-12:
+            continue
+        qx, qy = ax - o[0], ay - o[1]
+        t = (qx * ey - qy * ex) / den
+        u = (qx * d[1] - qy * d[0]) / den
+        if t > 0 and -1e-9 <= u <= 1 + 1e-9 and (best is None or t > best):
+            best = t
+    return best
+
+
+def wing_paths(board, mirrored):
+    """Cut lines of the wings, in the piece's frame (top-left of the board's
+    bounding box): [[(x, y), ...]], each from the outline out and back to it."""
+    import math
+    w, h = board["size"]
+    poly = [((w - px) if mirrored else px, h - py) for px, py in board["outline"]]
+    c = (w / 2, h / 2)
+    out = []
+    for a in WING_ANGLES:
+        d = (math.cos(math.radians(a)), math.sin(math.radians(a)))
+        n = (-d[1], d[0])
+        tip = ray_hit(poly, c, d) + WING_L + WING_CUT
+        pts = []
+        for side in (-1, 1):
+            k = side * (WING_W / 2 + WING_CUT)
+            o = (c[0] + n[0] * k, c[1] + n[1] * k)
+            root = ray_hit(poly, o, d)
+            if root is None or root > tip:
+                raise ValueError(f"wing at {a} degrees misses the board outline")
+            pts.append([(o[0] + d[0] * t, o[1] + d[1] * t) for t in (root, tip)])
+        out.append(pts[0] + pts[1][::-1])
+    return out
+
+
+def winged(piece, board, mirrored):
+    """The piece with WING_ANGLES tabs round it (cut lines only, dashed), to
+    fold over the edge and tape on the other face, clear of the heat."""
+    paths = wing_paths(board, mirrored)
+    xs = [0, piece.w] + [x for p in paths for x, _ in p]
+    ys = [0, piece.h] + [y for p in paths for _, y in p]
+    ox, oy = -min(xs), -min(ys)
+    st = 'fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1 1"'
+
+    def draw(x, y):
+        s = piece.body(x + ox, y + oy)
+        for p in paths:
+            s += f'<path d="M' + " L".join(f"{x + ox + px:.3f} {y + oy + py:.3f}" for px, py in p) + f'" {st}/>'
+        return s
+    return Piece(piece.title, max(xs) + ox, max(ys) + oy, draw)
 
 
 def layer_piece(svg_path, crop, mirrored, title, marks=None):
@@ -219,12 +284,12 @@ def ruler(x, y):
     return s + text(x + RULER + 3, y + 1.5, f"{RULER} mm: measure before using the print", 2.8)
 
 
-def layout(required, spares, paper):
+def layout(required, spares, paper, header=HEADER):
     """Flow the pieces into rows and pages; spares only fill the last page."""
     pw, ph = paper
     right, bottom = pw - MARGIN, ph - MARGIN - FOOTER
     pages, cur = [], []
-    x, y, row_h = MARGIN, MARGIN + HEADER, 0
+    x, y, row_h = MARGIN, MARGIN + header, 0
 
     def fits(p):
         nonlocal x, y, row_h
@@ -236,12 +301,12 @@ def layout(required, spares, paper):
         return nx, ny, max(nrow, TITLE + p.h)
 
     for p in required:
-        if p.w > pw - 2 * MARGIN or TITLE + p.h > bottom - MARGIN - HEADER:
+        if p.w > pw - 2 * MARGIN or TITLE + p.h > bottom - MARGIN - header:
             raise ValueError(f"{p.title}: {p.w:g} x {p.h:g} mm doesn't fit on the page")
         pos = fits(p)
         if pos is None:
             pages.append(cur)
-            cur, x, y, row_h = [], MARGIN, MARGIN + HEADER, 0
+            cur, x, y, row_h = [], MARGIN, MARGIN + header, 0
             pos = fits(p)
         x, y, row_h = pos[0], pos[1], pos[2]
         cur.append(p.svg(x, y))
@@ -307,7 +372,7 @@ def steps(board, layers, sizes):
         b += [("c", f"Line up every sheet on pins (needles, {PIN:g} mm bits) through its hole centres into the pilots")]
 
     b += [("h", "Copper")]
-    b += [("c", f"Copper on the {faces(cu)}: heat press ~180 °C, 60-90 s, firm. Used: ____ °C ____ s")]
+    b += [("c", f"Copper on the {faces(cu)}, wings taped on the other face: heat press ~180 °C, 60-90 s, firm. Used: ____ °C ____ s")]
     b += [("c", "Cool, peel (or soak and rub off). Fix pinholes and breaks with a marker"
                + ("; leave the other face bare (it etches off)" if one else ""))]
     b += [("c", "Etch: 2 parts 3 % peroxide : 1 part muriatic acid, acid into peroxide; gloves, glasses, air. "
@@ -403,7 +468,7 @@ def main():
     crop = (board["origin"][0], board["origin"][1] - h, w, h)   # KiCad coords, Y down
     svgs = {p.stem: p for p in Path(a.svg_dir).glob("*.svg")}
 
-    def pieces(kind, copies=1, marks=False):
+    def pieces(kind, copies=1, marks=False, wings=False):
         """[(the copies needed, a spare)] per face that has this layer."""
         out = []
         for side in "FB":
@@ -411,19 +476,24 @@ def main():
             if layer in svgs:
                 title = f"{KIND[kind]} ({FACE[side]} face{', mirrored' if side == 'F' else ''})"
                 m = hole_marks(board, side == "F", inside=True) if marks and board["holes"] else None
-                need = [layer_piece(svgs[layer], crop, side == "F",
-                                    title + (f" {i}/{copies}" if copies > 1 else ""), m) for i in range(1, copies + 1)]
-                out.append((need, layer_piece(svgs[layer], crop, side == "F", f"{KIND[kind]} {FACE[side]}, spare", m)))
+                wing = (lambda p: winged(p, board, side == "F")) if wings else (lambda p: p)
+                need = [wing(layer_piece(svgs[layer], crop, side == "F",
+                                         title + (f" {i}/{copies}" if copies > 1 else ""), m)) for i in range(1, copies + 1)]
+                out.append((need, wing(layer_piece(svgs[layer], crop, side == "F", f"{KIND[kind]} {FACE[side]}, spare", m))))
         return out
 
     paper = PAPER[a.paper]
     sheets = []
-    transfer = pieces("Cu") + pieces("Silkscreen", marks=True)   # copper: the pads' drill dots do it
+    try:
+        transfer = pieces("Cu", wings=True) + pieces("Silkscreen", marks=True, wings=True)   # copper: the pads' drill dots do it
+    except ValueError as e:
+        sys.exit(f"fabsheets: {e}")
     if transfer:
         sheets.append(("transfer", f"{name}: TONER TRANSFER PAPER", [
-            "Print at actual size (not fit to page), darkest toner. Check the ruler, then cut the pieces apart.",
-            "Each goes printed side DOWN on its own face, " + ("pinned through the mounting-hole pilots." if len(board["holes"]) >= 2 else "lined up with the board's edges.")
-            + " Don't mirror anything.",
+            "Print at actual size (not fit to page), darkest toner. Check the ruler. Cut each piece out along its outline",
+            "and the dashed lines round its wings (they stay blank). Each goes printed side DOWN on its own face,",
+            ("pinned through the mounting-hole pilots" if len(board["holes"]) >= 2 else "lined up with the board's edges")
+            + "; fold the wings round the edge and tape them on the other face. Don't mirror anything.",
             "Copper before silkscreen: toner on the other face would protect its copper from the etchant.",
         ], [p for need, _ in transfer for p in need] + [cut_piece(board)], [s for _, s in transfer]))
     masks = pieces("Mask", copies=2)    # stacked: one layer of toner lets UV through
@@ -448,7 +518,7 @@ def main():
             old.unlink()
     for kind, heading, notes, required, spares in sheets:
         try:
-            pages = layout(required, spares, paper)
+            pages = layout(required, spares, paper, HEADER + 4.5 * max(0, len(notes) - 3))
         except ValueError as e:
             sys.exit(f"fabsheets: {e}")
         for i, content in enumerate(pages, 1):
