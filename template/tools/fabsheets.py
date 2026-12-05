@@ -134,13 +134,25 @@ def outline_path(board, x, y):
     return "".join("M" + " L".join(f"{x + px:.3f} {y + h - py:.3f}" for px, py in loop) + "Z" for loop in loops)
 
 
+def is_round(board):
+    """The outline is a circle centred on its bounding box (tolerance 0.05 mm)."""
+    w, h = board["size"]
+    r = [((px - w / 2) ** 2 + (py - h / 2) ** 2) ** 0.5 for px, py in board["outline"]]
+    return abs(w - h) < 0.05 and max(r) - min(r) < 0.05
+
+
 def cut_piece(board):
     w, h = board["size"]
+    round_ = is_round(board)
 
     def draw(x, y):
         s = f'<path d="{outline_path(board, x, y)}" fill="none" stroke="#000" stroke-width="0.2"/>'
         s += hole_marks(board, False)(x, y)
-        s += text(x + w / 2, y + h / 2, f"{w:g} x {h:g} mm", 3.0, anchor="middle")
+        if round_:          # pivot: a nail through a pilot here, spin the blank to cut it round
+            s += reg_mark(x + w / 2, y + h / 2, PIN)
+            s += text(x + w / 2, y + h / 2 + 8, f"Ø{w:g} mm: spin on the centre", 3.0, anchor="middle")
+        else:
+            s += text(x + w / 2, y + h / 2, f"{w:g} x {h:g} mm", 3.0, anchor="middle")
         return s
     return Piece("CUT TEMPLATE" + (" (on the top face)" if board["holes"] else ""), w, h, draw)
 
@@ -268,8 +280,9 @@ def steps(board, layers, sizes):
     silk = {l[0] for l in layers if l.endswith("_Silkscreen")}
     one = len(cu) == 1
     nh = len(board["holes"])
+    round_ = is_round(board)
     pin = f"pinned through the {nh} mounting holes" if nh >= 2 else "lined up with the edges"
-    b = [("p", f"{w:g} x {h:g} mm. Copper on the {faces(cu)}"
+    b = [("p", (f"Ø{w:g}" if round_ else f"{w:g} x {h:g}") + f" mm. Copper on the {faces(cu)}"
                + (f", mask on the {faces(mask)}" if mask else "")
                + (f", silkscreen on the {faces(silk)}" if silk else "")
                + f". Every piece goes printed side DOWN on its own face, {pin}.")]
@@ -279,11 +292,19 @@ def steps(board, layers, sizes):
                + ". Darkest toner, scaling off")]
     b += [("c", f"Ruler 100 mm: ____  Cut template {w:g} x {h:g}: ____ x ____  (short: lp -o print-scaling=none, "
                 "or scale 100 / measured %)")]
-    b += [("c", f"Cut the board to {w:g} x {h:g} mm, file the edges square. Sand the copper bright, "
-                "wipe with acetone; edges only from now on")]
+    if round_:
+        b += [("c", f"Tape the cut template on the blank's top face, printed side up; drill a {PIN:g} mm pilot at each cross "
+                    "(the centre one stays in the board: it must miss tracks)")]
+        b += [("c", f"Cut it round, Ø{w:g}: nail through the centre pilot into scrap wood, spin the blank against "
+                    "a fixed knife or scriber (or rough-cut and sand to the line, spinning). Sand the copper bright, "
+                    "wipe with acetone; edges only from now on")]
+    else:
+        b += [("c", f"Cut the board to {w:g} x {h:g} mm, file the edges square. Sand the copper bright, "
+                    "wipe with acetone; edges only from now on")]
+        if nh >= 2:
+            b += [("c", f"Tape the cut template on the top face, printed side up; drill a {PIN:g} mm pilot at each cross")]
     if nh >= 2:
-        b += [("c", f"Tape the cut template on the top face, printed side up; drill a {PIN:g} mm pilot at each cross. "
-                    f"Line up every sheet on pins (needles, {PIN:g} mm bits) through its hole centres into the pilots")]
+        b += [("c", f"Line up every sheet on pins (needles, {PIN:g} mm bits) through its hole centres into the pilots")]
 
     b += [("h", "Copper")]
     b += [("c", f"Copper on the {faces(cu)}: heat press ~180 °C, 60-90 s, firm. Used: ____ °C ____ s")]
