@@ -153,6 +153,21 @@ def winged(piece, board, mirrored):
     return Piece(piece.title, max(xs) + ox, max(ys) + oy, draw)
 
 
+PIN_DOT = 0.6      # mm: the dot to pierce on a solder mask, for a pin into the pilot
+
+
+def pin_dots(board, mirrored):
+    """A white dot (thin black ring) on each mounting hole's centre, in a
+    piece's own frame: pierce it and pin the transparency into the pilot.
+    It shows on the black of a pad opening and on clear film alike."""
+    w, h = board["size"]
+
+    def draw(x, y):
+        return "".join(f'<circle cx="{x + (w - hx if mirrored else hx):.3f}" cy="{y + h - hy:.3f}" r="{PIN_DOT / 2:.3f}" '
+                       f'fill="#fff" stroke="#000" stroke-width="0.1"/>' for (hx, hy), _, _ in board["holes"])
+    return draw
+
+
 def layer_piece(svg_path, crop, mirrored, title, marks=None):
     """A KiCad plot cropped to the board's bounding box, at 1:1, with
     marks(x, y) drawn over it if given."""
@@ -382,7 +397,8 @@ def steps(board, layers, sizes):
 
     if mask:
         b += [("h", "Solder mask")]
-        b += [("c", f"Thin ink layer on the {faces(mask)}, stacked masks on top, press flat. UV: ____ min")]
+        b += [("c", f"Thin ink layer on the {faces(mask)}, stacked masks on top"
+                    + (", pinned through the dots" if nh >= 2 else "") + ", press flat. UV: ____ min")]
         b += [("c", "Wash the uncured ink off the pads; post-cure: ____ min")]
 
     late = silk and nh >= 2              # mounting holes stay pilots: the silkscreen is pinned through them
@@ -468,14 +484,14 @@ def main():
     crop = (board["origin"][0], board["origin"][1] - h, w, h)   # KiCad coords, Y down
     svgs = {p.stem: p for p in Path(a.svg_dir).glob("*.svg")}
 
-    def pieces(kind, copies=1, marks=False, wings=False):
+    def pieces(kind, copies=1, marks=None, wings=False):
         """[(the copies needed, a spare)] per face that has this layer."""
         out = []
         for side in "FB":
             layer = f"{side}_{kind}"
             if layer in svgs:
                 title = f"{KIND[kind]} ({FACE[side]} face{', mirrored' if side == 'F' else ''})"
-                m = hole_marks(board, side == "F", inside=True) if marks and board["holes"] else None
+                m = marks(board, side == "F") if marks and board["holes"] else None
                 wing = (lambda p: winged(p, board, side == "F")) if wings else (lambda p: p)
                 need = [wing(layer_piece(svgs[layer], crop, side == "F",
                                          title + (f" {i}/{copies}" if copies > 1 else ""), m)) for i in range(1, copies + 1)]
@@ -485,7 +501,7 @@ def main():
     paper = PAPER[a.paper]
     sheets = []
     try:
-        transfer = pieces("Cu", wings=True) + pieces("Silkscreen", marks=True, wings=True)   # copper: the pads' drill dots do it
+        transfer = pieces("Cu", wings=True) + pieces("Silkscreen", marks=lambda b, m: hole_marks(b, m, inside=True), wings=True)   # copper: the pads' drill dots do it
     except ValueError as e:
         sys.exit(f"fabsheets: {e}")
     if transfer:
@@ -496,7 +512,7 @@ def main():
             + "; fold the wings round the edge and tape them on the other face. Don't mirror anything.",
             "Copper before silkscreen: toner on the other face would protect its copper from the etchant.",
         ], [p for need, _ in transfer for p in need] + [cut_piece(board)], [s for _, s in transfer]))
-    masks = pieces("Mask", copies=2)    # stacked: one layer of toner lets UV through
+    masks = pieces("Mask", copies=2, marks=pin_dots)    # stacked: one layer of toner lets UV through
     if masks or holes:
         sizes = {}
         slots = {}
@@ -508,7 +524,8 @@ def main():
         sheets.append(("transparency", f"{name}: LASER TRANSPARENCY", [
             "Print at actual size. Toner lets some UV through: stack masks 1/2 and 2/2 of a face, both printed",
             "side down, lined up. Black = pad openings (shaded, washed out after exposure).",
-            "Lay each piece printed side DOWN on its own face.",
+            "Lay each piece printed side DOWN on its own face"
+            + (", pinned through the dots on the mounting holes (pierce them) into the pilots." if len(board["holes"]) >= 2 else "."),
         ], [p for need, _ in masks for p in need] + ([drill_piece(board, crop, holes, sizes), legend_piece(sizes, slots, mounting)] if holes else []),
             [s for _, s in masks]))
 
