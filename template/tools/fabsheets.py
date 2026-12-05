@@ -62,8 +62,35 @@ class Piece:
         return text(x, y + TITLE - 2, self.title, 3.2, bold=True) + self.body(x, y + TITLE)
 
 
-def layer_piece(svg_path, crop, mirrored, title):
-    """A KiCad plot cropped to the board's bounding box, at 1:1."""
+PIN = 1.0          # mm: pilot hole drilled at each mounting hole's cross, for a pin
+                   # that lines every sheet up (see reg_mark)
+
+
+def reg_mark(cx, cy, d, inside=False):
+    """Registration mark on a mounting hole: a cross through its centre (drill
+    the pilot where the arms meet, or centre a pin on it) and the hole's circle.
+    inside: the cross stays within the circle (silkscreen: no toner on the board
+    around the hole)."""
+    r = d / 2
+    arm = r if inside else r + 2.0
+    st = 'fill="none" stroke="#000" stroke-width="0.15"'
+    return (f'<path d="M{cx - arm:.3f} {cy:.3f}h{2 * arm:.3f}M{cx:.3f} {cy - arm:.3f}v{2 * arm:.3f}" {st}/>'
+            f'<circle cx="{cx:.3f}" cy="{cy:.3f}" r="{r:.3f}" {st}/>')
+
+
+def hole_marks(board, mirrored, inside=False):
+    """reg_mark()s on the board's mounting holes, in a piece's own frame
+    (top-left of the board's bounding box; mirrored for F.* layers)."""
+    w, h = board["size"]
+
+    def draw(x, y):
+        return "".join(reg_mark(x + (w - hx if mirrored else hx), y + h - hy, d, inside) for (hx, hy), d, _ in board["holes"])
+    return draw
+
+
+def layer_piece(svg_path, crop, mirrored, title, marks=None):
+    """A KiCad plot cropped to the board's bounding box, at 1:1, with
+    marks(x, y) drawn over it if given."""
     s = svg_path.read_text()
     page_w = float(re.search(r'viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)', s).group(1))
     body = s[s.index(">", s.index("<svg")) + 1: s.rindex("</svg>")]
@@ -74,7 +101,8 @@ def layer_piece(svg_path, crop, mirrored, title):
 
     def draw(x, y):
         return (f'<svg x="{x:.3f}" y="{y:.3f}" width="{w:.4f}" height="{h:.4f}" '
-                f'viewBox="{x0:.4f} {y0:.4f} {w:.4f} {h:.4f}" overflow="visible">{body}</svg>')
+                f'viewBox="{x0:.4f} {y0:.4f} {w:.4f} {h:.4f}" overflow="visible">{body}</svg>'
+                + (marks(x, y) if marks else ""))
     return Piece(title, w, h, draw)
 
 
@@ -111,11 +139,10 @@ def cut_piece(board):
 
     def draw(x, y):
         s = f'<path d="{outline_path(board, x, y)}" fill="none" stroke="#000" stroke-width="0.2"/>'
-        for (hx, hy), d, _ in board["holes"]:
-            s += f'<circle cx="{x + hx:.3f}" cy="{y + h - hy:.3f}" r="{d / 2:.3f}" fill="none" stroke="#000" stroke-width="0.15"/>'
+        s += hole_marks(board, False)(x, y)
         s += text(x + w / 2, y + h / 2, f"{w:g} x {h:g} mm", 3.0, anchor="middle")
         return s
-    return Piece("CUT TEMPLATE" + (f" ({len(board['holes'])} mounting holes)" if board["holes"] else ""), w, h, draw)
+    return Piece("CUT TEMPLATE" + (" (on the top face)" if board["holes"] else ""), w, h, draw)
 
 
 MARK = 1.4         # mm: drill-map symbol size (KiCad's map uses the same idea)
@@ -240,10 +267,12 @@ def steps(board, layers, sizes):
     mask = {l[0] for l in layers if l.endswith("_Mask")}
     silk = {l[0] for l in layers if l.endswith("_Silkscreen")}
     one = len(cu) == 1
+    nh = len(board["holes"])
+    pin = f"pinned through the {nh} mounting holes" if nh >= 2 else "lined up with the edges"
     b = [("p", f"{w:g} x {h:g} mm. Copper on the {faces(cu)}"
                + (f", mask on the {faces(mask)}" if mask else "")
                + (f", silkscreen on the {faces(silk)}" if silk else "")
-               + ". Every piece goes printed side DOWN on its own face, lined up with the edges.")]
+               + f". Every piece goes printed side DOWN on its own face, {pin}.")]
 
     b += [("h", "Print and cut")]
     b += [("c", "Transfer sheet on transfer paper" + ("; transparency (stack its two masks)" if mask else "")
@@ -252,6 +281,9 @@ def steps(board, layers, sizes):
                 "or scale 100 / measured %)")]
     b += [("c", f"Cut the board to {w:g} x {h:g} mm, file the edges square. Sand the copper bright, "
                 "wipe with acetone; edges only from now on")]
+    if nh >= 2:
+        b += [("c", f"Tape the cut template on the top face, printed side up; drill a {PIN:g} mm pilot at each cross. "
+                    f"Line up every sheet on pins (needles, {PIN:g} mm bits) through its hole centres into the pilots")]
 
     b += [("h", "Copper")]
     b += [("c", f"Copper on the {faces(cu)}: heat press ~180 °C, 60-90 s, firm. Used: ____ °C ____ s")]
@@ -267,14 +299,21 @@ def steps(board, layers, sizes):
         b += [("c", f"Thin ink layer on the {faces(mask)}, stacked masks on top, press flat. UV: ____ min")]
         b += [("c", "Wash the uncured ink off the pads; post-cure: ____ min")]
 
+    late = silk and nh >= 2              # mounting holes stay pilots: the silkscreen is pinned through them
+    mount = sorted({d for _, d, _ in board["holes"]})
     if sizes:
         b += [("h", "Drill")]
         b += [("c", "From the copper side over scrap wood, smallest first: "
-                    + ", ".join(f"{d:.2f} x {n}" for d, n in sorted(sizes.items())) + " mm. Deburr")]
+                    + ", ".join(f"{d:.2f} x {n}" for d, n in sorted(sizes.items())) + " mm. Deburr"
+                    + ("; mounting holes: pilots only, for now" if late else ""))]
 
     if silk:
         b += [("h", "Silkscreen")]
-        b += [("c", f"On the {faces(silk)}, lined up with the edges and holes; press as above. Optional clear coat")]
+        b += [("c", f"On the {faces(silk)}, "
+                    + ("pinned through the mounting-hole pilots" if late else "lined up with the edges and holes")
+                    + "; press as above"
+                    + (". Then open the mounting holes to " + ", ".join(f"{d:.2f}" for d in mount) + " mm" if late else "")
+                    + ". Optional clear coat")]
 
     b += [("h", "Assemble")]
     b += [("c", "No short between the rails and GND (multimeter), before and after soldering")]
@@ -343,25 +382,27 @@ def main():
     crop = (board["origin"][0], board["origin"][1] - h, w, h)   # KiCad coords, Y down
     svgs = {p.stem: p for p in Path(a.svg_dir).glob("*.svg")}
 
-    def pieces(kind, copies=1):
+    def pieces(kind, copies=1, marks=False):
         """[(the copies needed, a spare)] per face that has this layer."""
         out = []
         for side in "FB":
             layer = f"{side}_{kind}"
             if layer in svgs:
                 title = f"{KIND[kind]} ({FACE[side]} face{', mirrored' if side == 'F' else ''})"
+                m = hole_marks(board, side == "F", inside=True) if marks and board["holes"] else None
                 need = [layer_piece(svgs[layer], crop, side == "F",
-                                    title + (f" {i}/{copies}" if copies > 1 else "")) for i in range(1, copies + 1)]
-                out.append((need, layer_piece(svgs[layer], crop, side == "F", f"{KIND[kind]} {FACE[side]}, spare")))
+                                    title + (f" {i}/{copies}" if copies > 1 else ""), m) for i in range(1, copies + 1)]
+                out.append((need, layer_piece(svgs[layer], crop, side == "F", f"{KIND[kind]} {FACE[side]}, spare", m)))
         return out
 
     paper = PAPER[a.paper]
     sheets = []
-    transfer = pieces("Cu") + pieces("Silkscreen")
+    transfer = pieces("Cu") + pieces("Silkscreen", marks=True)   # copper: the pads' drill dots do it
     if transfer:
         sheets.append(("transfer", f"{name}: TONER TRANSFER PAPER", [
             "Print at actual size (not fit to page), darkest toner. Check the ruler, then cut the pieces apart.",
-            "Each goes printed side DOWN on its own face, lined up with the board's edges. Don't mirror anything.",
+            "Each goes printed side DOWN on its own face, " + ("pinned through the mounting-hole pilots." if len(board["holes"]) >= 2 else "lined up with the board's edges.")
+            + " Don't mirror anything.",
             "Copper before silkscreen: toner on the other face would protect its copper from the etchant.",
         ], [p for need, _ in transfer for p in need] + [cut_piece(board)], [s for _, s in transfer]))
     masks = pieces("Mask", copies=2)    # stacked: one layer of toner lets UV through
