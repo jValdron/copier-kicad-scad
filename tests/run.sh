@@ -53,6 +53,20 @@ echo 'bad = fixture_part("J9");  // an assignment: a failed assert statement aft
 if "$openscad" --backend=manifold --hardwarnings -q -o "$work/x.stl" "$work/use-fixture.scad" 2>/dev/null; then fail "unknown ref should fail"; fi
 echo "kicad2scad OK"
 
+echo "==== placement drawing"
+if python3 -c 'import pcbnew' 2>/dev/null; then
+  python3 -I -B "$repo/template/tools/placement.py" "$repo/tests/fixtures/fixture.kicad_pcb" "$work/place/fixture-placement.svg" >/dev/null 2>&1 \
+    || fail "placement.py failed"
+  # parts on both sides: a back drawing too; white background, pixel size
+  for f in fixture-placement.svg fixture-placement-back.svg; do
+    grep -q 'fill="#ffffff"' "$work/place/$f" || fail "$f: no background"
+    grep -q 'width="800"' "$work/place/$f" || fail "$f: not 800 px wide"
+  done
+  echo "placement OK"
+else
+  echo "placement: skipped (no pcbnew module)"
+fi
+
 echo "==== single layout with starter board"
 p=$work/demo-board
 render "$p"

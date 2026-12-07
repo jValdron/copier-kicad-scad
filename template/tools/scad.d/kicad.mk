@@ -9,6 +9,8 @@
 #   make fab          masks and fab files for making the boards, in fab/<board>/
 #   make print        print the fab sheets, asking before each one (paper to load);
 #                     make print-steps / print-transfer / print-transparency for one
+#   make placement    component placement drawing(s) for the assembly guide,
+#                     docs/<board>-placement.svg (committed; needs KiCad's pcbnew)
 #
 # scad/pcb/<board>.scad is committed: it's plain numbers, so the parts build
 # without KiCad and its diff shows what moved on the board. The STL comes from
@@ -47,13 +49,17 @@ FAB_PRINT_TRANSPARENCY_OPTS ?= -o InputSlot=Manual -o MediaType=THIN -o Resoluti
 FAB_PRINT_STEPS_OPTS        ?= -o InputSlot=Tray1 -o MediaType=PLAIN
 LP                          ?= lp
 RSVG_CONVERT   ?= rsvg-convert
+# `make placement` output (docs/<board>-placement.svg, -back.svg if parts sit on
+# the bottom too) and the Python that has KiCad's pcbnew module
+PLACEMENT_DIR  ?= docs
+KICAD_PYTHON   ?= $(PYTHON)
 
 KICAD2SCAD := $(PYTHON) -I $(SCAD_TOOLS)/kicad2scad.py
 FABSHEETS  := $(PYTHON) -I -B $(SCAD_TOOLS)/fabsheets.py   # -B: no __pycache__ in tools/
 PCB_SCADS  := $(PCB_BOARDS:%=$(PCB_OUT)/%.scad)
 PCB_STLS   := $(PCB_BOARDS:%=$(PCB_OUT)/%.stl)
 
-.PHONY: pcb fab print print-steps print-transfer print-transparency verify-pcb list-pcb clean-pcb
+.PHONY: pcb placement fab print print-steps print-transfer print-transparency verify-pcb list-pcb clean-pcb
 
 pcb: $(PCB_SCADS) $(PCB_STLS)
 all: pcb
@@ -75,6 +81,16 @@ $(PCB_OUT)/%.stl: $(PCB_DIR)/%.kicad_pcb $(SCAD_TOOLS)/kicad2scad.py | $(PCB_OUT
 
 $(PCB_OUT):
 	mkdir -p $@
+
+# Placement drawing for docs/ASSEMBLY.md: component side in black and white,
+# one label per part ("R3 10k"), white background. Committed with the guide;
+# rerun after moving parts. tools/placement.py says what it tidies.
+placement: $(PCB_BOARDS:%=$(PLACEMENT_DIR)/%-placement.svg)
+$(PLACEMENT_DIR)/%-placement.svg: $(PCB_DIR)/%.kicad_pcb $(SCAD_TOOLS)/placement.py
+	@command -v $(KICAD_CLI) >/dev/null || { echo "$(KICAD_CLI) not found (install KiCad or set KICAD_CLI)"; exit 1; }
+	@mkdir -p build; echo "placement.py $< $@"; \
+	$(KICAD_PYTHON) -I -B $(SCAD_TOOLS)/placement.py --kicad-cli $(KICAD_CLI) $< $@ >/dev/null 2>build/placement.log \
+	  || { cat build/placement.log; exit 1; }
 
 # Masks for making the board at home, plus the files for a CNC or a fab house.
 # Not committed (fab/ is ignored): they're plots of the board, made on demand.

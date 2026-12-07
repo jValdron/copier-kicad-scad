@@ -12,7 +12,8 @@ Managed by the copier-kicad-scad template (`copier update` overwrites this file)
 | `{{ P }}pcb/<board>.kicad_dru` | Custom design rules (single-sided boards: no copper on F.Cu, no vias). |
 | `{{ P }}scad/pcb/<board>.scad` | Generated from the board by `tools/kicad2scad.py`. Committed. Never hand-edit. |
 | `{{ P }}scad/pcb/<board>.stl` | KiCad's 3D view of the board (`kicad-cli pcb export stl`). Preview only, not committed. |
-| `tools/kicad2scad.py`, `tools/scad.d/kicad.mk` | Template-owned. Change them in copier-kicad-scad, then `copier update`. |
+| `{{ P }}docs/ASSEMBLY.md`, `{{ P }}docs/<board>-placement.svg` | Assembly guide for building the device, and its placement drawing (`make placement`). Committed. |
+| `tools/kicad2scad.py`, `tools/placement.py`, `tools/scad.d/kicad.mk` | Template-owned. Change them in copier-kicad-scad, then `copier update`. |
 
 {% if mono -%}
 A project's board lives in `<project>/pcb/`; the project still needs a `scad/` directory to be built (that is where the generated files go).
@@ -64,6 +65,19 @@ include <pcb/<board>.scad>   // include, not use: the variables are the point
 - A printer can drop a job it can't do without any error: nothing prints, the Ready light blinks, CUPS reports it completed. On the Brother, `MediaType=TRANS` and `Resolution=1200x600dpi` do that. Try a new option on plain paper before loading transfer paper or a transparency.
 - The PDFs are 1:1 and each includes the board outline, for lining the layers up. Print at actual size (not "fit to page") and measure the outline before using a print.
 - Each sheet is drawn to go printed side down on its own face of the board (toner transfer, or UV film toner side to the board): bottom layers come out as seen from the top, top layers mirrored. Don't mirror them again.
+
+## Assembly guide
+
+Once a board is real, `{{ P }}docs/ASSEMBLY.md` says how to build the device, a page or two, in the order the work happens:
+
+1. What to have besides the board and the printed parts (fasteners, inserts, crimp housings).
+2. Soldering, lowest parts first, opening with the placement drawing. Name each polarity the way the drawing shows it (square pad = pin 1: diode cathode, MOSFET gate...).
+3. First power-up: meter checks for shorts, then set any adjustable regulator **before** the MCU or anything voltage-sensitive goes on. When a step can kill a part, put it in a `> [!WARNING]` before the step that would do it, not only at the step.
+4. Firmware: first flash, then a check of each output with no load plugged in.
+5. Wiring the leads: a pin-by-pin table per connector, and anything that isn't the obvious order.
+6. The enclosure: inserts, board in, screws, mounting.
+
+{% if mono %}`make -C <project> -f "$PWD/tools/scad.mk" placement`{% else %}`make placement`{% endif %} draws `docs/<board>-placement.svg` from the board: the component side in black and white, one label per part (`R3 10k`, `Q1 IRLB8721`), the fab layer's duplicate references dropped, values moved off other labels, on a white background (dark themes) at 800 px wide (`<board>-placement-back.svg` too when parts sit on the bottom). It needs KiCad's Python module (`pcbnew`; `KICAD_PYTHON` if it isn't `python3`'s). Commit the SVG with the guide and rerun after moving parts. Put it in the guide with `<img src="<board>-placement.svg" alt="Component placement" width="100%">`.
 
 ## Schematic
 
