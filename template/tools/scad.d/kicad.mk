@@ -7,6 +7,7 @@
 #   make pcb          regenerate scad/pcb/ from the boards
 #   make verify       also fails if a committed scad/pcb/<board>.scad is stale
 #   make fab          masks and fab files for making the boards, in fab/<board>/
+#   make gerber       Gerbers + drill files to order the boards, fab/<board>-gerber.zip
 #   make print        print the fab sheets, asking before each one (paper to load);
 #                     make print-steps / print-transfer / print-transparency for one
 #   make placement    component placement drawing(s) for the assembly guide,
@@ -64,7 +65,7 @@ FABSHEETS  := $(PYTHON) -I -B $(SCAD_TOOLS)/fabsheets.py   # -B: no __pycache__ 
 PCB_SCADS  := $(PCB_BOARDS:%=$(PCB_OUT)/%.scad)
 PCB_STLS   := $(PCB_BOARDS:%=$(PCB_OUT)/%.stl)
 
-.PHONY: pcb placement docs fab print print-steps print-transfer print-transparency verify-pcb list-pcb clean-pcb
+.PHONY: pcb placement docs fab gerber print print-steps print-transfer print-transparency verify-pcb list-pcb clean-pcb
 
 pcb: $(PCB_SCADS) $(PCB_STLS)
 all: pcb
@@ -156,6 +157,32 @@ fab-%: $(PCB_DIR)/%.kicad_pcb
 	  done; \
 	else ls $$out/$*-transfer-*.svg $$out/$*-transparency-*.svg $$out/$*-steps-*.svg 2>/dev/null; \
 	  echo "WARNING: $(RSVG_CONVERT) not found: print sheets left as SVG (install librsvg for PDFs; print SVGs at 100 %)"; fi
+
+# Gerbers and drill files to order a board from a fab house, zipped:
+# fab/<board>-gerber.zip (the files are in fab/<board>-gerber/ too). The
+# settings most fab houses ask for: Protel extensions (.gbl, .gts, .gm1, ...),
+# no X2 attributes or netlist, mask subtracted from silkscreen, zones refilled,
+# Excellon in mm with plated and non-plated holes in separate files, oval holes
+# as slots. Copper: the sides `make fab` plots (a single-sided board stays one
+# layer) plus inner layers; mask, silkscreen and paste on both sides.
+# Runs DRC first (errors only, with the board's own rules) and stops on a
+# violation: GERBER_DRC=0 skips it.
+GERBER_DRC ?= 1
+gerber: $(PCB_BOARDS:%=gerber-%)
+gerber-%: $(PCB_DIR)/%.kicad_pcb
+	@command -v $(KICAD_CLI) >/dev/null || { echo "$(KICAD_CLI) not found (install KiCad or set KICAD_CLI)"; exit 1; }
+	@set -e; out=$(FAB_DIR)/$*-gerber; rm -rf $$out $$out.zip; mkdir -p $$out build; log=build/kicad-cli.log; : >$$log; \
+	plot() { $(KICAD_CLI) pcb "$$@" >>$$log 2>&1 || { cat $$log; exit 1; }; }; \
+	if [ "$(GERBER_DRC)" != 0 ]; then \
+	  $(KICAD_CLI) pcb drc --severity-error --exit-code-violations -o build/$*-drc.rpt $< >>$$log 2>&1 \
+	    || { cat build/$*-drc.rpt; echo "$*: DRC errors (above, build/$*-drc.rpt): fix them, or GERBER_DRC=0 to plot anyway"; exit 1; }; \
+	fi; \
+	plot export gerbers --no-x2 --no-netlist --subtract-soldermask --check-zones --precision 6 \
+	  -l $$($(KICAD2SCAD) --gerber-layers $< | tr ' ' ,) -o $$out/ $<; \
+	plot export drill --format excellon --excellon-units mm --excellon-zeros-format decimal \
+	  --excellon-oval-format alternate --drill-origin absolute --excellon-separate-th -o $$out/ $<; \
+	(cd $$out && $(PYTHON) -I -m zipfile -c ../$*-gerber.zip *); \
+	echo "$$out.zip: $$(cd $$out && ls | tr '\n' ' ')"
 
 # Rebuild the sheets, then print them: one with print-steps / print-transfer /
 # print-transparency, all three with print. Each asks first, so the right

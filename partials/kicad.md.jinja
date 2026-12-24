@@ -57,7 +57,7 @@ include <pcb/<board>.scad>   // include, not use: the variables are the point
 | `<board>-steps.pdf` | The making-it checklist for this board (its faces, size and drill sizes), with blanks to log the settings that worked. |
 | `<board>-outline.svg` | Edge.Cuts only, for cutting the board out (laser, CNC, scribing). |
 | `<board>.drl`, `<board>-drl_map.pdf` | Excellon drill file; the map lists hole sizes for hand drilling. |
-| `*.gbl`, `*.gbs`, `*.gto`, `*.gm1`, ... | Gerbers, for isolation milling (FlatCAM, ...) or a fab house. |
+| `*.gbl`, `*.gbs`, `*.gto`, `*.gm1`, ... | Gerbers of these layers, for isolation milling (FlatCAM, ...). To order a board, use `make gerber` (below). |
 
 - `FAB_PAPER=a4` for A4 sheets (default `letter`). The sheets need `rsvg-convert` (librsvg) for PDF; without it they stay SVG pages (`<board>-transfer-1.svg`, ...).
 - {% if mono %}`make -C <project> -f "$PWD/tools/scad.mk" print`{% else %}`make print`{% endif %} rebuilds the sheets and prints them (checklist, transfer, transparency) with `lp`, asking before each; `print-steps`, `print-transfer`, `print-transparency` print one, so the right paper can be loaded. Defaults to a Brother HL-L2320D on brlaser (transfer paper and transparencies in the manual slot); another printer goes in `parts.mk`: `FAB_PRINTER` (empty = lp's default), `FAB_PRINT_OPTS` (every sheet; default sets the paper and `print-scaling=none`), `FAB_PRINT_{STEPS,TRANSFER,TRANSPARENCY}_OPTS` (paper type, slot, resolution: `lpoptions -p <printer> -l` lists them).
@@ -65,6 +65,16 @@ include <pcb/<board>.scad>   // include, not use: the variables are the point
 - A printer can drop a job it can't do without any error: nothing prints, the Ready light blinks, CUPS reports it completed. On the Brother, `MediaType=TRANS` and `Resolution=1200x600dpi` do that. Try a new option on plain paper before loading transfer paper or a transparency.
 - The PDFs are 1:1 and each includes the board outline, for lining the layers up. Print at actual size (not "fit to page") and measure the outline before using a print.
 - Each sheet is drawn to go printed side down on its own face of the board (toner transfer, or UV film toner side to the board): bottom layers come out as seen from the top, top layers mirrored. Don't mirror them again.
+
+### Ordering from a fab house
+
+{% if mono %}`make -C <project> -f "$PWD/tools/scad.mk" gerber`{% else %}`make gerber`{% endif %} writes `{{ P }}fab/<board>-gerber.zip` for each board (its files are in `{{ P }}fab/<board>-gerber/` too): upload the zip as-is.
+
+- It holds the Gerbers (Protel extensions, no X2 attributes or netlist, mask subtracted from silkscreen), a job file and the Excellon drill files in mm, with plated and non-plated holes in separate files (`-PTH.drl`, `-NPTH.drl`). Those are the settings most fab houses ask for.
+- Layers: the copper sides that `make fab` plots (a single-sided board stays one layer), plus any inner layers. Mask, silkscreen and paste come on both sides, even when empty.
+- DRC runs first (errors only, against the board's own rules) and stops the board on any violation, unrouted nets included. `GERBER_DRC=0` skips the check (only for a board you know is incomplete).
+- The home-fab rules are looser than any fab house needs, so a board that passes them will pass theirs. Check the house's minimum drill, track and clearance anyway when tightening the rules for a fab board, and choose the layer count, thickness and finish on their order form.
+- Open the zip in the fab house's Gerber viewer (or `gerbview`) before you order.
 
 ## Assembly guide
 

@@ -39,6 +39,7 @@ diff -u "$repo/tests/fixtures/fixture.scad" "$work/fixture.scad" || fail "kicad2
 test "$(python3 -I "$repo/template/tools/kicad2scad.py" --origin "$repo/tests/fixtures/fixture.kicad_pcb")" = 100x130mm
 # No copper on the fixture: both sides; parts on both sides: both silkscreens
 test "$(python3 -I "$repo/template/tools/kicad2scad.py" --fab-layers "$repo/tests/fixtures/fixture.kicad_pcb")" = "F.Cu B.Cu F.Mask B.Mask F.Silkscreen B.Silkscreen"
+test "$(python3 -I "$repo/template/tools/kicad2scad.py" --gerber-layers "$repo/tests/fixtures/fixture.kicad_pcb")" = "F.Cu B.Cu F.Mask B.Mask F.Silkscreen B.Silkscreen F.Paste B.Paste Edge.Cuts"
 # The generated module and lookup work in OpenSCAD, and an unknown ref fails
 cat >"$work/use-fixture.scad" <<'EOF'
 include <fixture.scad>
@@ -114,6 +115,33 @@ if command -v rsvg-convert >/dev/null; then
   grep -q 'transparency.pdf' <<<"$lp_lines" && ! grep -q 'transfer.pdf\|steps.pdf' <<<"$lp_lines" || { printf '%s\n' "$out"; fail "make print-transparency"; }
 fi
 git check-ignore -q "$f-B_Cu.pdf" || fail "fab/ should be ignored"
+
+echo "== make gerber: fab-house zip"
+make gerber >/dev/null
+z=fab/demo-board-gerber.zip
+test -s "$z" || fail "make gerber: missing $z"
+names=$(python3 -I -m zipfile -l "$z")
+for x in -B_Cu.gbl -B_Mask.gbs -F_Mask.gts -F_Silkscreen.gto -B_Paste.gbp -Edge_Cuts.gm1 -PTH.drl -NPTH.drl; do
+  grep -q "demo-board$x" <<<"$names" || { printf '%s\n' "$names"; fail "make gerber: zip lacks demo-board$x"; }
+done
+! grep -q 'F_Cu' <<<"$names" || fail "make gerber: single-sided board got F.Cu"
+! grep -q '/' <<<"$(sed 1d <<<"$names" | awk '{print $1}')" || fail "make gerber: files not at the zip root"
+! grep -q '%TF\.' fab/demo-board-gerber/demo-board-B_Cu.gbl || fail "make gerber: X2 attributes in the Gerbers"
+grep -q 'METRIC' fab/demo-board-gerber/demo-board-PTH.drl || fail "make gerber: drill file not in mm"
+git check-ignore -q "$z" || fail "gerber zip should be ignored"
+# A DRC error stops it, GERBER_DRC=0 plots anyway
+cp pcb/demo-board.kicad_pcb "$work/board.bak"
+python3 - pcb/demo-board.kicad_pcb <<'EOF'
+import sys
+p = sys.argv[1]; s = open(p).read()
+i = s.rindex(")")
+open(p, "w").write(s[:i] + '\t(segment (start 100 100) (end 101 100) (width 0.1) (layer "B.Cu") (net 0) (uuid "00000000-0000-0000-0000-00000000beef"))\n' + s[i:])
+EOF
+out=$(make gerber 2>&1) && { printf '%s\n' "$out"; fail "make gerber should stop on DRC errors"; }
+grep -q 'demo-board: DRC errors' <<<"$out" || { printf '%s\n' "$out"; fail "make gerber: DRC failure not reported"; }
+test ! -e "$z" || fail "make gerber: left a zip after a DRC failure"
+make gerber GERBER_DRC=0 >/dev/null && test -s "$z" || fail "make gerber GERBER_DRC=0"
+cp "$work/board.bak" pcb/demo-board.kicad_pcb
 
 echo "== make docs: README images and BOM"
 if python3 -c 'import pcbnew' 2>/dev/null; then

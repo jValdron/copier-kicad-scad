@@ -6,6 +6,7 @@ Usage: kicad2scad.py BOARD.kicad_pcb OUT.scad [--stl NAME.stl]
                                                  for an STL in the board frame)
        kicad2scad.py --fab-layers BOARD.kicad_pcb  (prints the copper, mask and
                                                  silkscreen layers `make fab` plots)
+       kicad2scad.py --gerber-layers BOARD.kicad_pcb (the layers `make gerber` plots)
 
 Managed by the copier-kicad-scad template: `copier update` overwrites this file.
 
@@ -424,17 +425,33 @@ def fab_layers(path):
             + [f"{s}.Silkscreen" for s in "FB" if s in parts])
 
 
+def gerber_layers(path):
+    """Layers `make gerber` sends to a fab house: the copper `make fab` plots
+    (a single-sided board stays one layer), inner copper from the board's
+    layer table, then solder mask, silkscreen and paste on both sides (empty
+    ones plot empty) and Edge.Cuts."""
+    pcb = parse(Path(path).read_text())
+    table = child(pcb, "layers") or []
+    inner = sorted((c[1] for c in table[1:] if isinstance(c, list) and len(c) > 1
+                    and re.fullmatch(r"In\d+\.Cu", c[1])), key=lambda l: int(l[2:-3]))
+    copper = [l for l in fab_layers(path) if l.endswith(".Cu")]
+    if inner:
+        copper = ["F.Cu"] + inner + ["B.Cu"]
+    return copper + [f"{s}.{k}" for k in ("Mask", "Silkscreen", "Paste") for s in "FB"] + ["Edge.Cuts"]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("board")
     ap.add_argument("out", nargs="?")
     ap.add_argument("--origin", action="store_true", help="print the board frame origin as kicad-cli --user-origin")
     ap.add_argument("--fab-layers", action="store_true", help="print the layers `make fab` plots (copper, mask, silkscreen)")
+    ap.add_argument("--gerber-layers", action="store_true", help="print the layers `make gerber` plots (for a fab house)")
     ap.add_argument("--stl", help="file name of the kicad-cli STL export, next to OUT (adds <b>_model())")
     a = ap.parse_args()
-    if a.fab_layers:
+    if a.fab_layers or a.gerber_layers:
         try:
-            print(" ".join(fab_layers(a.board)))
+            print(" ".join((fab_layers if a.fab_layers else gerber_layers)(a.board)))
         except (ValueError, OSError) as e:
             sys.exit(f"kicad2scad: {e}")
         return
