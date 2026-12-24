@@ -15,6 +15,12 @@ Each project directory holds its OpenSCAD sources in `scad/`, the printable STLs
 ## Board
 
 The KiCad project is in [`pcb/`](pcb/). `make` turns the board's outline, mounting holes and footprint positions into [`scad/pcb/`](scad/pcb/), which the printed parts are built from.
+{%- if include_example %}
+
+![{{ board_name }}, top](docs/{{ board_name }}-top.png)
+
+[Schematic](docs/{{ board_name }}-schematic.svg) · [BOM](docs/{{ board_name }}-bom.csv) · [placement](docs/{{ board_name }}-placement.svg)
+{%- endif %}
 
 ## Parts
 
@@ -36,6 +42,7 @@ Requires [OpenSCAD](https://openscad.org/) (a recent nightly, for the manifold b
 make           # regenerate scad/pcb/ from the board(s) and export changed parts
 make check     # build all parts and evaluate the assemblies; fail on any warning
 make verify    # rebuild and compare with the committed STLs and scad/pcb/ (what CI runs)
+make docs      # README images and BOM for each board, into docs/ (commit them)
 ```
 {%- if layout == 'single' %}
 

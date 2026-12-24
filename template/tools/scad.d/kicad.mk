@@ -11,6 +11,8 @@
 #                     make print-steps / print-transfer / print-transparency for one
 #   make placement    component placement drawing(s) for the assembly guide,
 #                     docs/<board>-placement.svg (committed; needs KiCad's pcbnew)
+#   make docs         README images and BOM per board: schematic SVG, 3D renders,
+#                     copper views, BOM CSV, placement drawing (committed)
 #
 # scad/pcb/<board>.scad is committed: it's plain numbers, so the parts build
 # without KiCad and its diff shows what moved on the board. The STL comes from
@@ -54,12 +56,15 @@ RSVG_CONVERT   ?= rsvg-convert
 PLACEMENT_DIR  ?= docs
 KICAD_PYTHON   ?= $(PYTHON)
 
+# `make docs` output (README images and BOM, committed)
+DOCS_DIR       ?= docs
+
 KICAD2SCAD := $(PYTHON) -I $(SCAD_TOOLS)/kicad2scad.py
 FABSHEETS  := $(PYTHON) -I -B $(SCAD_TOOLS)/fabsheets.py   # -B: no __pycache__ in tools/
 PCB_SCADS  := $(PCB_BOARDS:%=$(PCB_OUT)/%.scad)
 PCB_STLS   := $(PCB_BOARDS:%=$(PCB_OUT)/%.stl)
 
-.PHONY: pcb placement fab print print-steps print-transfer print-transparency verify-pcb list-pcb clean-pcb
+.PHONY: pcb placement docs fab print print-steps print-transfer print-transparency verify-pcb list-pcb clean-pcb
 
 pcb: $(PCB_SCADS) $(PCB_STLS)
 all: pcb
@@ -91,6 +96,17 @@ $(PLACEMENT_DIR)/%-placement.svg: $(PCB_DIR)/%.kicad_pcb $(SCAD_TOOLS)/placement
 	@mkdir -p build; echo "placement.py $< $@"; \
 	$(KICAD_PYTHON) -I -B $(SCAD_TOOLS)/placement.py --kicad-cli $(KICAD_CLI) $< $@ >/dev/null 2>build/placement.log \
 	  || { cat build/placement.log; exit 1; }
+
+# README images and BOM, per board (tools/docs.py says what each file is):
+# <board>-schematic.svg, -top.png, -bottom.png, -copper-top.svg /
+# -copper-bottom.svg (sides with copper), -bom.csv, plus the placement
+# drawing. Committed: rerun and commit them with every board or schematic
+# change, so the README shows the board as it is.
+DOCS_STAMPS := $(PCB_BOARDS:%=$(DOCS_DIR)/%-bom.csv)
+docs: placement $(DOCS_STAMPS)
+$(DOCS_DIR)/%-bom.csv: $(PCB_DIR)/%.kicad_pcb $(wildcard $(PCB_DIR)/*.kicad_sch) $(SCAD_TOOLS)/docs.py
+	@command -v $(KICAD_CLI) >/dev/null || { echo "$(KICAD_CLI) not found (install KiCad or set KICAD_CLI)"; exit 1; }
+	$(PYTHON) -I -B $(SCAD_TOOLS)/docs.py --kicad-cli $(KICAD_CLI) $< $(DOCS_DIR)
 
 # Masks for making the board at home, plus the files for a CNC or a fab house.
 # Not committed (fab/ is ignored): they're plots of the board, made on demand.

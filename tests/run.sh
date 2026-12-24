@@ -115,6 +115,23 @@ if command -v rsvg-convert >/dev/null; then
 fi
 git check-ignore -q "$f-B_Cu.pdf" || fail "fab/ should be ignored"
 
+echo "== make docs: README images and BOM"
+if python3 -c 'import pcbnew' 2>/dev/null; then
+  make docs >/dev/null || fail "make docs failed"
+  for x in -schematic.svg -top.png -bottom.png -copper-bottom.svg -bom.csv -placement.svg; do
+    test -s "docs/demo-board$x" || fail "make docs: missing docs/demo-board$x"
+  done
+  test ! -e docs/demo-board-copper-top.svg || fail "make docs: single-sided board got a top copper view"
+  grep -q 'docs-background' docs/demo-board-schematic.svg || fail "make docs: schematic without a white background"
+  head -1 docs/demo-board-bom.csv | grep -q '^Refs,Value,Footprint,Qty,DNP$' || fail "make docs: BOM header"
+  ! grep -q '^"\?H[0-9]' docs/demo-board-bom.csv || fail "make docs: mounting holes in the BOM"
+  grep -q 'docs/demo-board-top.png' README.md || fail "README doesn't show the board"
+  test ! -e tools/__pycache__ || fail "make docs left tools/__pycache__"
+  echo "docs OK"
+else
+  echo "docs: skipped (no pcbnew module, needed for the placement drawing)"
+fi
+
 echo "== a board change rebuilds only the parts that include it"
 mtimes() { stat -c '%y' scad/pcb/demo-board.scad models/enclosure.stl models/example.stl; }
 before=($(mtimes | tr ' ' '_'))

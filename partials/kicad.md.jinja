@@ -79,6 +79,29 @@ Once a board is real, `{{ P }}docs/ASSEMBLY.md` says how to build the device, a 
 
 {% if mono %}`make -C <project> -f "$PWD/tools/scad.mk" placement`{% else %}`make placement`{% endif %} draws `docs/<board>-placement.svg` from the board: the component side in black and white, one label per part (`R3 10k`, `Q1 IRLB8721`), the fab layer's duplicate references dropped, values moved off other labels, on a white background (dark themes) at 800 px wide (`<board>-placement-back.svg` too when parts sit on the bottom). It needs KiCad's Python module (`pcbnew`; `KICAD_PYTHON` if it isn't `python3`'s). Commit the SVG with the guide and rerun after moving parts. Put it in the guide with `<img src="<board>-placement.svg" alt="Component placement" width="100%">`.
 
+## Documentation
+
+Every board is documented in the README from the start, and the docs move with the board: a board or schematic change isn't done until its docs are regenerated and committed with it.
+
+{% if mono %}`make -C <project> -f "$PWD/tools/scad.mk" docs`{% else %}`make docs`{% endif %} writes, per board, into `docs/`:
+
+| File | What |
+|---|---|
+| `<board>-schematic.svg` | The schematic, white background (one more SVG per sub-sheet) |
+| `<board>-top.png`, `-bottom.png` | 3D renders of the assembled board, cropped to it (Pillow) |
+| `<board>-copper-top.svg`, `-copper-bottom.svg` | Copper of the sides that carry it; the bottom as seen from below |
+| `<board>-bom.csv` | Bill of materials: one row per value and footprint, with quantities (mounting holes left out) |
+| `<board>-placement.svg` | The placement drawing (`make placement`, above) |
+
+The README has a section per board with:
+
+1. A line on what the board does and how it is made (home-etched or fab, sides).
+2. The top render, and the bottom one when parts or most of the copper sit there.
+3. Links to the schematic, the copper views and the BOM.
+4. A parts table: reference, part (an orderable name or part number), notes (polarity, what to measure first, what's placeholder).
+
+Renders use KiCad's installed 3D models: a project footprint without one shows its pads only. Say so in the README when it matters (placeholder footprints).
+
 ## Schematic
 
 The schematic is for people to read (and gets exported to the docs), so draw it to be read, not only to carry a netlist:
