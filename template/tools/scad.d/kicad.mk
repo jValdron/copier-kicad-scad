@@ -9,7 +9,9 @@
 #   make fab          masks and fab files for making the boards, in fab/<board>/
 #   make gerber       Gerbers + drill files to order the boards, fab/<board>-gerber.zip
 #   make print        print the fab sheets, asking before each one (paper to load);
-#                     make print-steps / print-transfer / print-transparency for one
+#                     make print-steps / -transfer / -transparency / -assembly for one
+#   make assembly     the assembly sheet alone, fab/<board>/<board>-assembly.pdf
+#                     (python3 and rsvg-convert only)
 #   make placement    component placement drawing(s) for the assembly guide,
 #                     docs/<board>-placement.svg (committed; needs KiCad's pcbnew)
 #   make docs         README images and BOM per board: schematic SVG, 3D renders,
@@ -50,6 +52,7 @@ FAB_PRINT_OPTS              ?= -o media=$(if $(filter a4,$(FAB_PAPER)),A4,Letter
 FAB_PRINT_TRANSFER_OPTS     ?= -o InputSlot=Manual -o MediaType=THICK -o Resolution=600dpi -o brlaserEconomode=False
 FAB_PRINT_TRANSPARENCY_OPTS ?= -o InputSlot=Manual -o MediaType=THIN -o Resolution=600dpi -o brlaserEconomode=False
 FAB_PRINT_STEPS_OPTS        ?= -o InputSlot=Tray1 -o MediaType=PLAIN
+FAB_PRINT_ASSEMBLY_OPTS     ?= $(FAB_PRINT_STEPS_OPTS)
 LP                          ?= lp
 RSVG_CONVERT   ?= rsvg-convert
 # `make placement` output (docs/<board>-placement.svg, -back.svg if parts sit on
@@ -62,10 +65,11 @@ DOCS_DIR       ?= docs
 
 KICAD2SCAD := $(PYTHON) -I $(SCAD_TOOLS)/kicad2scad.py
 FABSHEETS  := $(PYTHON) -I -B $(SCAD_TOOLS)/fabsheets.py   # -B: no __pycache__ in tools/
+ASSEMBLY   := $(PYTHON) -I -B $(SCAD_TOOLS)/assembly.py
 PCB_SCADS  := $(PCB_BOARDS:%=$(PCB_OUT)/%.scad)
 PCB_STLS   := $(PCB_BOARDS:%=$(PCB_OUT)/%.stl)
 
-.PHONY: pcb placement docs fab gerber print print-steps print-transfer print-transparency verify-pcb list-pcb clean-pcb
+.PHONY: pcb placement docs fab assembly gerber print print-steps print-transfer print-transparency print-assembly verify-pcb list-pcb clean-pcb
 
 pcb: $(PCB_SCADS) $(PCB_STLS)
 all: pcb
@@ -126,6 +130,8 @@ $(DOCS_DIR)/%-bom.csv: $(PCB_DIR)/%.kicad_pcb $(wildcard $(PCB_DIR)/*.kicad_sch)
 #                                  toner transfer paper, solder masks + drill
 #                                  map (a symbol per size) on one transparency
 #   <board>-steps.pdf              the making-it checklist for this board
+#   <board>-assembly.pdf           where each part goes, in soldering order
+#                                  (tools/assembly.py; also `make assembly`)
 #
 # Each PDF is 1:1 and includes the outline, for lining the layers up: print
 # at actual size. Each is drawn to be laid printed side down on its own face
@@ -150,13 +156,24 @@ fab-%: $(PCB_DIR)/%.kicad_pcb
 	echo "$$out/$*.drl, $$out/$*-drl_map.pdf"; plot drill --format excellon --generate-map --map-format pdf -o $$out/ $<; \
 	echo "$$out/ (Gerbers)"; plot gerbers --check-zones -l $$(echo $$layers | tr ' ' ,),Edge.Cuts -o $$out/ $<; \
 	$(FABSHEETS) --paper $(FAB_PAPER) $< $$svgs $$out/$*.drl $$out/$* >/dev/null; \
+	$(ASSEMBLY) --paper $(FAB_PAPER) $< $$out/$* >/dev/null; \
 	if command -v $(RSVG_CONVERT) >/dev/null; then \
-	  for k in transfer transparency steps; do \
+	  for k in transfer transparency steps assembly; do \
 	    pages=$$(ls $$out/$*-$$k-*.svg 2>/dev/null | sort -V); [ -n "$$pages" ] || continue; \
 	    echo "$$out/$*-$$k.pdf"; $(RSVG_CONVERT) -f pdf -o $$out/$*-$$k.pdf $$pages; rm $$pages; \
 	  done; \
-	else ls $$out/$*-transfer-*.svg $$out/$*-transparency-*.svg $$out/$*-steps-*.svg 2>/dev/null; \
+	else ls $$out/$*-transfer-*.svg $$out/$*-transparency-*.svg $$out/$*-steps-*.svg $$out/$*-assembly-*.svg 2>/dev/null; \
 	  echo "WARNING: $(RSVG_CONVERT) not found: print sheets left as SVG (install librsvg for PDFs; print SVGs at 100 %)"; fi
+
+# The assembly sheet alone (part of `make fab` too): needs no kicad-cli.
+assembly: $(PCB_BOARDS:%=assembly-%)
+assembly-%: $(PCB_DIR)/%.kicad_pcb
+	@set -e; out=$(FAB_DIR)/$*; mkdir -p $$out; rm -f $$out/$*-assembly.pdf; \
+	$(ASSEMBLY) --paper $(FAB_PAPER) $< $$out/$* >/dev/null; \
+	pages=$$(ls $$out/$*-assembly-*.svg | sort -V); \
+	if command -v $(RSVG_CONVERT) >/dev/null; then \
+	  echo "$$out/$*-assembly.pdf"; $(RSVG_CONVERT) -f pdf -o $$out/$*-assembly.pdf $$pages; rm $$pages; \
+	else echo "$$pages"; echo "WARNING: $(RSVG_CONVERT) not found: sheet left as SVG (install librsvg for a PDF)"; fi
 
 # Gerbers and drill files to order a board from a fab house, zipped:
 # fab/<board>-gerber.zip (the files are in fab/<board>-gerber/ too). The
@@ -185,10 +202,10 @@ gerber-%: $(PCB_DIR)/%.kicad_pcb
 	echo "$$out.zip: $$(cd $$out && ls | tr '\n' ' ')"
 
 # Rebuild the sheets, then print them: one with print-steps / print-transfer /
-# print-transparency, all three with print. Each asks first, so the right
+# print-transparency / print-assembly, all four with print. Each asks first, so the right
 # paper can be loaded (Enter = print, s = skip, q = stop); FAB_PRINT_YES=1
 # doesn't ask.
-FAB_SHEETS := steps transfer transparency
+FAB_SHEETS := steps transfer transparency assembly
 define FAB_PRINT_SH
 ask() { [ -z "$(FAB_PRINT_YES)" ] || return 0; printf '\n%s\n  [Enter] print, [s] skip, [q] quit: ' "$$1"; \
   read a </dev/tty || exit 1; case "$$a" in q*) exit 0;; s*) return 1;; esac; }; \
@@ -199,6 +216,7 @@ sheet() { for b in $(PCB_BOARDS); do \
     steps)        n=1; opts="$(FAB_PRINT_STEPS_OPTS)"; msg="checklist: plain paper";; \
     transfer)     n=1; opts="$(FAB_PRINT_TRANSFER_OPTS)"; msg="TONER TRANSFER sheet: load transfer paper (label backing: the shiny side is printed)";; \
     transparency) n=1; opts="$(FAB_PRINT_TRANSPARENCY_OPTS)"; msg="TRANSPARENCY sheet: load a laser transparency";; \
+    assembly)     n=1; opts="$(FAB_PRINT_ASSEMBLY_OPTS)"; msg="assembly sheet: plain paper";; \
   esac; \
   if ask "$$b, $$msg"; then \
     echo "$(LP) $(if $(FAB_PRINTER),-d $(FAB_PRINTER) )-n $$n $(FAB_PRINT_OPTS) $$opts $$f"; \

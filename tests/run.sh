@@ -54,6 +54,58 @@ echo 'bad = fixture_part("J9");  // an assignment: a failed assert statement aft
 if "$openscad" --backend=manifold --hardwarnings -q -o "$work/x.stl" "$work/use-fixture.scad" 2>/dev/null; then fail "unknown ref should fail"; fi
 echo "kicad2scad OK"
 
+echo "==== assembly sheet"
+python3 -I -B "$repo/template/tools/assembly.py" "$repo/tests/fixtures/fixture.kicad_pcb" "$work/asm/fixture" >/dev/null || fail "assembly.py failed"
+f=$work/asm/fixture-assembly-1.svg
+test ! -e "$work/asm/fixture-assembly-2.svg" || fail "assembly: more than one page"
+grep -q '1. Pin headers (bottom face)' "$f" && grep -q '2. Pin headers (top face)' "$f" && grep -q 'Checks before power' "$f" \
+  || fail "assembly: fixture steps"
+grep -q 'BOTTOM FACE (seen from below)' "$f" || fail "assembly: no bottom view"
+test ! -e "$repo/template/tools/__pycache__" || fail "assembly.py left tools/__pycache__"
+# Grouping, order, polarity and checks, on made-up parts
+python3 -I -B - "$repo/template/tools" <<'PY' || fail "assembly: grouping"
+import sys
+sys.path.insert(0, sys.argv[1])
+from assembly import checklist, group_of, refs_text
+def part(ref, fp, value="", side="F", smd=False, nets=("", ""), step="", note="", dnp=False):
+    pads = [{"num": str(i + 1), "smd": smd, "shape": "rect" if i == 0 else "circle", "pos": (i, 0),
+             "angle": 0, "size": (1, 1), "net": n} for i, n in enumerate(nets)]
+    return {"ref": ref, "value": value, "footprint": fp, "side": side, "smd": smd, "pads": pads, "height": None,
+            "courtyard": ((0, 0), (2, 1)), "body": [], "hole": False, "dnp": dnp, "step": step, "note": note}
+assert group_of(part("D1", "Diode_THT:D_DO-41")) == "diodes"
+assert group_of(part("D2", "LED_THT:LED_D5.0mm")) == "leds"
+assert group_of(part("C1", "Capacitor_THT:CP_Radial_D8.0mm")) == "electrolytics"
+assert group_of(part("C2", "Capacitor_SMD:C_0805")) == "capacitors"
+assert group_of(part("U1", "Package_DIP:DIP-18_W7.62mm_Socket")) == "sockets"
+assert group_of(part("U2", "Package_SO:SOIC-14")) == "ics"
+assert group_of(part("U3", "mylib:ESP32-C3_SuperMini")) == "modules"
+assert group_of(part("J1", "Connector_PinHeader_2.54mm:PinHeader_1x02")) == "headers"
+assert group_of(part("J2", "Connector_JST:JST_XH")) == "connectors"
+assert refs_text(["R1", "R2", "R3", "R5", "R10", "C1"]) == "C1, R1–R3, R5, R10"
+parts = [
+    part("J1", "Connector_JST:JST_XH", "5V in", nets=("+5V", "GND")),
+    part("R2", "Resistor_SMD:R_0805", "10k", side="B", smd=True),
+    part("R1", "Resistor_THT:R_Axial", "10k", note="metal film"),
+    part("D1", "Diode_THT:D_DO-41", "1N5819", nets=("+5V", "Net-(D1-A)")),
+    part("U1", "mylib:ESP32-C3_SuperMini", "ESP32", nets=("+5V", "GND")),
+    part("R9", "Resistor_THT:R_Axial", "1k", step="connectors"),
+    part("R8", "Resistor_THT:R_Axial", "1k", dnp=True),
+]
+items, step_of, polar = checklist(None, parts)
+titles = [t for _, t, _ in items]
+assert titles[:5] == ["Resistors (SMD, bottom face)", "Resistors (top face)", "Diodes (top face)",
+                      "Headers for the modules (top face)", "Connectors (top face)"], titles
+text = {t: [l for l, _ in ls] for _, t, ls in items}
+assert text["Resistors (top face)"] == ["R1: 10k", "R1: metal film"], text
+assert "D1 1N5819: pad 1 on +5V" in text["Diodes (top face)"]
+assert "R9 1k" in text["Connectors (top face)"] and "J1 5V in: pad 1 on +5V" in text["Connectors (top face)"]
+assert text["Checks before power"][0].startswith("Meter, no power: no short between +5V and GND."), text
+assert text["Fit after the first power-up checks"] == ["U1 ESP32: pin 1 to pad 1 (+5V)"]
+assert text["Not fitted (DNP)"] == ["R8"]
+assert step_of["R2"] == 1 and step_of["U1"] == 4 and "D1" in polar and "R1" not in polar
+PY
+echo "assembly OK"
+
 echo "==== placement drawing"
 if python3 -c 'import pcbnew' 2>/dev/null; then
   python3 -I -B "$repo/template/tools/placement.py" "$repo/tests/fixtures/fixture.kicad_pcb" "$work/place/fixture-placement.svg" >/dev/null 2>&1 \
@@ -96,7 +148,7 @@ for x in -B_Cu.pdf -B_Mask.pdf -F_Silkscreen.pdf -outline.svg .drl -drl_map.pdf 
 done
 test ! -e "$f-F_Cu.pdf" || fail "make fab: single-sided board got an F.Cu mask"
 # Print sheets: PDFs with librsvg, else the SVG pages
-if command -v rsvg-convert >/dev/null; then sheets="$f-transfer.pdf $f-transparency.pdf $f-steps.pdf"; else sheets="$f-transfer-1.svg $f-transparency-1.svg $f-steps-1.svg"; fi
+if command -v rsvg-convert >/dev/null; then sheets="$f-transfer.pdf $f-transparency.pdf $f-steps.pdf $f-assembly.pdf"; else sheets="$f-transfer-1.svg $f-transparency-1.svg $f-steps-1.svg $f-assembly-1.svg"; fi
 for x in $sheets; do test -s "$x" || fail "make fab: missing $x"; done
 make fab RSVG_CONVERT=no-such-rsvg-convert >/dev/null
 test ! -e tools/__pycache__ || fail "make fab left tools/__pycache__"
@@ -104,17 +156,24 @@ test -s "$f-transfer-1.svg" && test -s "$f-transparency-1.svg" || fail "make fab
 grep -q 'COPPER (bottom face)' "$f-transfer-1.svg" && grep -q 'CUT TEMPLATE' "$f-transfer-1.svg" || fail "transfer sheet: missing pieces"
 grep -q 'SOLDER MASK (bottom face) 2/2' "$f-transparency-1.svg" && grep -q '3.20 mm  x 4  (mounting)' "$f-transparency-1.svg" || fail "transparency sheet: missing pieces"
 ! grep -q 'top face' "$f-transparency-1.svg" || fail "single-sided board got a top mask"
+grep -q 'demo-board: ASSEMBLY' "$f-assembly-1.svg" || fail "make fab: no assembly sheet"
+grep -q 'demo-board-assembly.pdf' "$f-steps-1.svg" || fail "steps: no pointer to the assembly sheet"
 grep -q 'MAKING THE BOARD' "$f-steps-1.svg" && grep -q 'Copper on the bottom face' "$f-steps-1.svg" && test ! -e "$f-steps-2.svg" || fail "steps: missing checklist"
 if command -v rsvg-convert >/dev/null; then
   out=$(make print FAB_PRINT_YES=1 LP=echo FAB_PRINTER=demo FAB_PRINT_TRANSFER_OPTS='-o MediaType=THICK')
   grep -q -- '-d demo -n 1 -o media=Letter -o print-scaling=none -o MediaType=THICK fab/demo-board/demo-board-transfer.pdf' <<<"$out" || { printf '%s\n' "$out"; fail "make print: transfer"; }
   grep -q -- '-n 1 .*demo-board-transparency.pdf' <<<"$out" && grep -q 'demo-board-steps.pdf' <<<"$out" || { printf '%s\n' "$out"; fail "make print: sheets"; }
+  grep -q -- 'MediaType=PLAIN fab/demo-board/demo-board-assembly.pdf' <<<"$out" || { printf '%s\n' "$out"; fail "make print: assembly"; }
   out=$(make print-transparency FAB_PRINT_YES=1 LP=echo)
   grep -q -- '-d Brother_HL-L2320D -n 1 .*MediaType=THIN -o Resolution=600dpi' <<<"$out" || { printf '%s\n' "$out"; fail "make print: Brother defaults"; }
   lp_lines=$(grep -- 'print-scaling=none' <<<"$out")
   grep -q 'transparency.pdf' <<<"$lp_lines" && ! grep -q 'transfer.pdf\|steps.pdf' <<<"$lp_lines" || { printf '%s\n' "$out"; fail "make print-transparency"; }
 fi
 git check-ignore -q "$f-B_Cu.pdf" || fail "fab/ should be ignored"
+rm -rf fab
+out=$(make assembly RSVG_CONVERT=no-such-rsvg-convert 2>&1)
+test -s "$f-assembly-1.svg" && test ! -e "$f-B_Cu.pdf" || { printf '%s\n' "$out"; fail "make assembly"; }
+if command -v rsvg-convert >/dev/null; then make assembly >/dev/null && test -s "$f-assembly.pdf" && test ! -e "$f-assembly-1.svg" || fail "make assembly: PDF"; fi
 
 echo "== make gerber: fab-house zip"
 make gerber >/dev/null

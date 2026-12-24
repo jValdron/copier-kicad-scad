@@ -354,7 +354,7 @@ def faces(sides):
     return " and ".join(names) + (" faces" if len(names) > 1 else " face")
 
 
-def steps(board, layers, sizes):
+def steps(board, layers, sizes, name):
     """The checklist as blocks: ("h", title), ("p", text), ("c", item)."""
     w, h = board["size"]
     cu = {l[0] for l in layers if l.endswith("_Cu")}
@@ -420,8 +420,8 @@ def steps(board, layers, sizes):
                     + ". Optional clear coat")]
 
     b += [("h", "Assemble")]
-    b += [("c", "No short between the rails and GND (multimeter), before and after soldering")]
-    b += [("c", "Lowest parts first; check diode, capacitor and connector orientation. First power-up current-limited")]
+    b += [("c", "No short between the rails and GND (multimeter), before soldering")]
+    b += [("c", f"Solder the parts: follow the assembly sheet ({name}-assembly.pdf)")]
     b += [("h", "Notes")] + [("p", "_" * 95)] * 3
     return b
 
@@ -552,7 +552,7 @@ def main():
     sizes = {}
     for *_, d, _ in holes:
         sizes[d] = sizes.get(d, 0) + 1
-    blocks = steps(board, list(svgs), sizes)
+    blocks = steps(board, list(svgs), sizes, name)
     for i, page in enumerate(steps_pages(blocks, paper, f"{name}: MAKING THE BOARD"), 1):
         f = out.parent / f"{out.name}-steps-{i}.svg"
         f.write_text(page)
