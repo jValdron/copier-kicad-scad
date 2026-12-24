@@ -16,7 +16,8 @@ Writes, one SVG per page:
                                      this board (faces, sizes, drills), with
                                      blanks to log the settings that worked
 
-Every layer that's needed comes once; a spare copy of each is added while it
+A sheet whose pieces don't fit across a portrait page is laid out on a
+landscape page (CUPS turns it onto the paper when printing). Every layer that's needed comes once; a spare copy of each is added while it
 still fits on the last page. Each piece goes printed side down on its own
 face of the board, like the single-layer PDFs.
 
@@ -340,9 +341,10 @@ def page_svg(paper, heading, notes, content):
     pw, ph = paper
     head = text(MARGIN, MARGIN + 5, heading, 4.5, bold=True)
     head += "".join(text(MARGIN, MARGIN + 11 + 4.5 * i, s, 2.8) for i, s in enumerate(notes))
+    body = (f'<rect width="{pw}" height="{ph}" fill="#fff"/>\n{head}\n' + "\n".join(content)
+            + f"\n{ruler(MARGIN, ph - MARGIN - 4)}\n")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{pw}mm" height="{ph}mm" viewBox="0 0 {pw} {ph}">\n'
-            f'<rect width="{pw}" height="{ph}" fill="#fff"/>\n{head}\n' + "\n".join(content)
-            + f"\n{ruler(MARGIN, ph - MARGIN - 4)}\n</svg>\n")
+            + body + "</svg>\n")
 
 
 # --- the checklist ----------------------------------------------------------
@@ -534,14 +536,18 @@ def main():
         for old in out.parent.glob(f"{out.name}-{kind}-*.svg"):
             old.unlink()
     for kind, heading, notes, required, spares in sheets:
-        try:
-            pages = layout(required, spares, paper, HEADER + 4.5 * max(0, len(notes) - 3))
-        except ValueError as e:
-            sys.exit(f"fabsheets: {e}")
+        for sheet in (paper, paper[::-1]):          # a board too wide for portrait: landscape
+            try:
+                pages = layout(required, spares, sheet, HEADER + 4.5 * max(0, len(notes) - 3))
+                break
+            except ValueError as e:
+                err = e
+        else:
+            sys.exit(f"fabsheets: {err}")
         for i, content in enumerate(pages, 1):
             title = heading + (f" ({i}/{len(pages)})" if len(pages) > 1 else "")
             f = out.parent / f"{out.name}-{kind}-{i}.svg"
-            f.write_text(page_svg(paper, title, notes, content))
+            f.write_text(page_svg(sheet, title, notes, content))
             print(f)
     sizes = {}
     for *_, d, _ in holes:
