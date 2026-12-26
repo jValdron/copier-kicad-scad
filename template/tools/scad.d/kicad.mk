@@ -103,7 +103,7 @@ $(PLACEMENT_DIR)/%-placement.svg: $(PCB_DIR)/%.kicad_pcb $(SCAD_TOOLS)/placement
 	  || { cat build/placement.log; exit 1; }
 
 # README images and BOM, per board (tools/docs.py says what each file is):
-# <board>-schematic.svg, -top.png, -bottom.png, -copper-top.svg /
+# <board>-schematic.svg, -3d.png, -top.png, -bottom.png, -copper-top.svg /
 # -copper-bottom.svg (sides with copper), -bom.csv, plus the placement
 # drawing. Committed: rerun and commit them with every board or schematic
 # change, so the README shows the board as it is.

@@ -110,7 +110,8 @@ Every board is documented in the README from the start, and the docs move with t
 | File | What |
 |---|---|
 | `<board>-schematic.svg` | The schematic, white background (one more SVG per sub-sheet) |
-| `<board>-top.png`, `-bottom.png` | 3D renders of the assembled board, cropped to it (Pillow) |
+| `<board>-3d.png` | 3D render of the assembled board at an angle, front edge towards you: the README's main picture |
+| `<board>-top.png`, `-bottom.png` | The same, flat, from above and below (all three cropped to the board with Pillow) |
 | `<board>-copper-top.svg`, `-copper-bottom.svg` | Copper of the sides that carry it; the bottom as seen from below |
 | `<board>-bom.csv` | Bill of materials: one row per value and footprint, with quantities (mounting holes left out) |
 | `<board>-placement.svg` | The placement drawing (`make placement`, above) |
@@ -118,7 +119,7 @@ Every board is documented in the README from the start, and the docs move with t
 The README has a section per board with:
 
 1. A line on what the board does and how it is made (home-etched or fab, sides).
-2. The top render, and the bottom one when parts or most of the copper sit there.
+2. The 3D render, then links to the flat top and bottom ones (show the bottom one when parts sit there).
 3. Links to the schematic, the copper views and the BOM.
 4. A parts table: reference, part (an orderable name or part number), notes (polarity, what to measure first, what's placeholder).
 

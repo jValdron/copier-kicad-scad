@@ -7,7 +7,8 @@ Writes, next to each other in the output directory:
 
     <board>-schematic.svg         the schematic (root sheet; one more SVG per
                                   sub-sheet, <board>-schematic-<sheet>.svg)
-    <board>-top.png, -bottom.png  3D renders of the assembled board
+    <board>-3d.png                the assembled board in 3D, at an angle
+    <board>-top.png, -bottom.png  the same, flat, from above and below
     <board>-copper-top.svg        copper as seen from the top, and
     <board>-copper-bottom.svg     as seen from below (mirrored), for the
                                   sides that carry copper
@@ -109,6 +110,12 @@ def main():
         with open(bom, "w", newline="", encoding="utf-8") as f:
             csv.writer(f, lineterminator="\n").writerows(keep)
         print(bom)
+
+    png = os.path.join(out, f"{name}-3d.png")
+    run([cli, "pcb", "render", "--perspective", "--rotate", "-50,0,20", "--quality", "high", "--background", "opaque",
+         "--width", "2400", "--height", "1800", "-o", png, pcb])
+    crop(png)
+    print(png)
 
     for side in ("top", "bottom"):
         png = os.path.join(out, f"{name}-{side}.png")
