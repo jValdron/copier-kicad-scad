@@ -6,6 +6,7 @@
 Plots the component side (pads, silkscreen, fab, outline) in black and white,
 tidied on a temporary copy of the board so every part reads once:
 
+- tracks, vias and zones are left out (the copper layer is there for the pads);
 - the fab layer's copies of the references (and other fab-only text) are dropped;
 - small parts (R, C, L, D, F, Q, Y, FB...) get one label, "R3 10k", on the
   silkscreen reference, and their value is hidden;
@@ -47,6 +48,8 @@ def overlaps(a, b):
 
 
 def tidy(board, front):
+    for item in list(board.GetTracks()) + list(board.Zones()):   # vias are tracks too
+        board.Delete(item)
     fab = pcbnew.F_Fab if front else pcbnew.B_Fab
     fps = [fp for fp in board.GetFootprints() if (fp.GetLayer() == pcbnew.F_Cu) == front]
     for fp in fps:

@@ -115,6 +115,36 @@ if python3 -c 'import pcbnew' 2>/dev/null; then
     grep -q 'fill="#ffffff"' "$work/place/$f" || fail "$f: no background"
     grep -q 'width="800"' "$work/place/$f" || fail "$f: not 800 px wide"
   done
+  # copper (tracks, vias, a filled zone, on both sides) doesn't show: same drawings
+  python3 -I -B - "$repo/tests/fixtures/fixture.kicad_pcb" "$work/copper/fixture.kicad_pcb" <<'PY' >/dev/null 2>&1 || fail "placement: copper test board"
+import os, sys
+import pcbnew
+src, dst = sys.argv[1:]
+os.makedirs(os.path.dirname(dst))
+b = pcbnew.LoadBoard(src)
+box = b.GetBoardEdgesBoundingBox()
+a, c = box.GetPosition(), box.GetEnd()
+for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+    t = pcbnew.PCB_TRACK(b)
+    t.SetStart(a); t.SetEnd(c); t.SetLayer(layer); t.SetWidth(pcbnew.FromMM(1)); b.Add(t)
+    z = pcbnew.ZONE(b)
+    z.SetLayer(layer)
+    o = z.Outline(); o.NewOutline()
+    for x, y in ((a.x, a.y), (c.x, a.y), (c.x, c.y), (a.x, c.y)):
+        o.Append(x, y)
+    z.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_NEVER)
+    b.Add(z)
+v = pcbnew.PCB_VIA(b)
+v.SetPosition(box.GetCenter()); v.SetWidth(pcbnew.FromMM(1)); v.SetDrill(pcbnew.FromMM(0.5)); b.Add(v)
+pcbnew.ZONE_FILLER(b).Fill(b.Zones())
+assert all(z.GetFilledArea() > 0 for z in b.Zones())
+pcbnew.SaveBoard(dst, b)
+PY
+  python3 -I -B "$repo/template/tools/placement.py" "$work/copper/fixture.kicad_pcb" "$work/copper/fixture-placement.svg" >/dev/null 2>&1 \
+    || fail "placement.py failed on a board with copper"
+  for f in fixture-placement.svg fixture-placement-back.svg; do
+    cmp -s "$work/place/$f" "$work/copper/$f" || fail "$f: tracks or zones in the placement drawing"
+  done
   echo "placement OK"
 else
   echo "placement: skipped (no pcbnew module)"
